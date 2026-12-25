@@ -1,18 +1,16 @@
 #!/bin/bash
 # 配布の全工程を、使い捨ての証明書と鍵で試す。配布用の証明書や鍵は使わず、どこにも公開しない。
-#   scripts/release/test.sh          正しく作れることと、証明書・鍵・中身が違うときに止まることを確かめる
-#   scripts/release/test.sh --brew   さらに、Homebrew の Cask の書き方を調べる（検査に使う部品が Homebrew の中に入る）
+# 正しく作れることと、証明書・鍵・中身が違うときに止まることを確かめる。
+#   scripts/release/test.sh
 set -euo pipefail
-[[ $# -eq 0 || "$*" == --brew ]] || { echo "使い方: $0 [--brew]" >&2; exit 2; }
+[[ $# -eq 0 ]] || { echo "使い方: $0" >&2; exit 2; }
 cd "$(dirname "$0")/../.."
 # ロケールによって bash の動きが変わるので、GitHub Actions やターミナルと同じ UTF-8 にそろえる
 export LC_ALL=en_US.UTF-8
 VERSION=99.0.0
 WORK="$(mktemp -d)"
-TAP=""
 cleanup() {
   hdiutil detach -quiet "$WORK/mount" >/dev/null 2>&1 || true
-  [[ -z "$TAP" ]] || brew untap "$TAP" >/dev/null 2>&1 || true
   for keychain in "$WORK"/*.keychain-db; do [[ ! -e "$keychain" ]] || security delete-keychain "$keychain" || true; done
   rm -rf "$WORK"
 }
@@ -106,20 +104,6 @@ must_fail "署名を確かめられません" env SPARKLE_ED_PRIVATE_KEY="${OTHE
 SPARKLE_ED_PRIVATE_KEY="${KEYS#* }" scripts/release/appcast.sh "$VERSION" "$DIST"
 must_fail "署名を確かめられません" xcrun swift scripts/release/verify-appcast.swift "$DIST/appcast.xml" "$DIST" \
   "https://github.com/2zk/ClipPeek/releases/download/v$VERSION/" "$VERSION" "${OTHER_KEYS% *}"
-
-step "Homebrew の Cask を作る"
-SHA="$(cut -d' ' -f1 "$DIST/ClipPeek-$VERSION.zip.sha256")"
-scripts/release/cask.sh "$VERSION" "$SHA" > "$WORK/clippeek.rb"
-ruby -c "$WORK/clippeek.rb" >/dev/null
-if [[ "${1:-}" == --brew ]]; then
-  TAP="clippeek/release-test-$$"
-  HOMEBREW_NO_AUTO_UPDATE=1 brew tap-new --no-git "$TAP" >/dev/null
-  mkdir -p "$(brew --repository "$TAP")/Casks"
-  cp "$WORK/clippeek.rb" "$(brew --repository "$TAP")/Casks/"
-  HOMEBREW_NO_AUTO_UPDATE=1 brew style --cask "$TAP/clippeek"
-else
-  echo "Homebrew での書き方の検査は省きました（--brew で行う）"
-fi
 
 echo
 echo "配布の試験: すべて成功"

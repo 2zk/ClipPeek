@@ -32,4 +32,4 @@ jobs:
         run: swift test
 
       - name: 配布の試験（使い捨ての証明書と鍵を使う）
-        run: scripts/release/test.sh --brew
+        run: scripts/release/test.sh

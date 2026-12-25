@@ -26,11 +26,7 @@ Apple シリコン搭載の Mac と、macOS 14 以降が必要です。動作を
 
 <!-- 公開前の確認: インストールと初回起動は、v1.0.0 の配布の形で書いてある。実際に配布したものの動きと合わせる -->
 
-```sh
-brew install --cask 2zk/tap/clippeek
-```
-
-または、[最新のリリース](https://github.com/2zk/ClipPeek/releases/latest)の DMG を開き、`ClipPeek.app` を `Applications` へドラッグします。
+[最新のリリース](https://github.com/2zk/ClipPeek/releases/latest)の DMG を開き、`ClipPeek.app` を `Applications` へドラッグします。
 
 Apple の公証は受けていません。最初に起動を止められたら、配布元を確かめたうえで、システム設定の「プライバシーとセキュリティ」にある「このまま開く」を押してください。
 
@@ -58,11 +54,7 @@ History is encrypted and stored only on your Mac. ClipPeek goes online only to c
 
 Requires a Mac with Apple silicon and macOS 14 or later. Tested only on macOS 27.
 
-```sh
-brew install --cask 2zk/tap/clippeek
-```
-
-Or open the DMG from the [latest release](https://github.com/2zk/ClipPeek/releases/latest) and drag `ClipPeek.app` to `Applications`.
+Open the DMG from the [latest release](https://github.com/2zk/ClipPeek/releases/latest) and drag `ClipPeek.app` to `Applications`.
 
 ClipPeek is not notarized by Apple. If macOS blocks the first launch, check where the app came from, then click Open Anyway in System Settings > Privacy & Security.
 

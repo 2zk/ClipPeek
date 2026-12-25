@@ -1,7 +1,7 @@
 # リリース
 
-`vX.Y.Z` のタグを送ると、GitHub Actions（[release.yml](../.github/workflows/release.yml)）が配布版を作って公開し、
-Homebrew の `2zk/homebrew-tap` を更新します。Apple Developer Program には加入していないので、自己署名で、公証は受けません。
+`vX.Y.Z` のタグを送ると、GitHub Actions（[release.yml](../.github/workflows/release.yml)）が配布版を作って公開します。
+Apple Developer Program には加入していないので、自己署名で、公証は受けません。
 
 ## 最初の 1 回だけの準備
 
@@ -53,7 +53,6 @@ swift package resolve
 | `SIGNING_CERT_P12_BASE64` | 証明書の p12 を Base64 にしたもの |
 | `SIGNING_CERT_PASSWORD` | p12 のパスワード |
 | `SPARKLE_ED_PRIVATE_KEY` | 更新ファイルに署名する秘密鍵 |
-| `HOMEBREW_TAP_GITHUB_TOKEN` | `2zk/homebrew-tap` の Contents だけに書き込めるトークン（fine-grained）。期限が切れたら作り直す |
 
 ```bash
 base64 -i ~/ClipPeek-secrets/ClipPeek-signing.p12 | gh secret set SIGNING_CERT_P12_BASE64 --repo 2zk/ClipPeek
@@ -67,15 +66,11 @@ gh secret set SIGNING_CERT_PASSWORD --repo 2zk/ClipPeek
 gh secret set SPARKLE_ED_PRIVATE_KEY --repo 2zk/ClipPeek < ~/ClipPeek-secrets/sparkle-private-key
 ```
 
-```bash
-gh secret set HOMEBREW_TAP_GITHUB_TOKEN --repo 2zk/ClipPeek
-```
-
 登録した値で配布版を作れること（下の「公開の前に試す」）と、控えがあることを確かめたら、`~/ClipPeek-secrets` は消します。
 
 ## 公開の前に試す
 
-リポジトリが非公開の間は、公開せずに配布版だけを作れます。リリースも Homebrew も更新しません。
+リポジトリが非公開の間は、公開せずに配布版だけを作れます。リリースは作りません。
 Actions の「Trial build」を手動で動かすか、次のコマンドを実行します。
 
 ```bash
@@ -106,7 +101,6 @@ gh workflow run trial.yml --repo 2zk/ClipPeek -f version=0.9.0
 
 - 公開の前に止まったときは、下書きのリリースが残るだけで、利用者には見えません。一時的な失敗なら、Actions で同じ実行をやり直せます。
 - 直すのにコミットが要るときは、送ったタグは動かさず、次の版（例: `v1.0.1`）で出し直します。
-- Homebrew の更新だけが失敗したときは、その部分だけをやり直せます。
 
 ## 手元で試す
 
@@ -116,15 +110,12 @@ gh workflow run trial.yml --repo 2zk/ClipPeek -f version=0.9.0
 scripts/release/test.sh
 ```
 
-`--brew` を付けると、Homebrew の Cask の書き方も調べます（検査に使う部品が Homebrew の中に入り、Homebrew の開発者モードがオンになります。
-手元で使ったら `brew developer off` で戻してください。GitHub Actions では毎回付けて動かしています）。
-
 ## 作られるもの
 
 | ファイル | 使うところ |
 | --- | --- |
 | `ClipPeek-X.Y.Z.dmg` | 手動でのインストール |
-| `ClipPeek-X.Y.Z.zip` | アプリ内の更新と Homebrew |
+| `ClipPeek-X.Y.Z.zip` | アプリ内の更新 |
 | `*.sha256` | 上の 2 つのチェックサム |
 | `ClipPeek-X.Y.Z.md` | リリースノート（アプリの更新の案内に出る） |
 | `appcast.xml` | アプリが新しい版を見つけるための更新情報 |

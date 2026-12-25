@@ -26,7 +26,6 @@ jobs:
 
       - name: タグと設定を確かめる
         env:
-          HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
           SIGNING_CERT_P12_BASE64: ${{ secrets.SIGNING_CERT_P12_BASE64 }}
           SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
           SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
@@ -36,12 +35,9 @@ jobs:
           scripts/release/check-tag.sh "$GITHUB_REF_NAME"
           source scripts/release/lib.sh
           check_config
-          for name in HOMEBREW_TAP_GITHUB_TOKEN SIGNING_CERT_P12_BASE64 SIGNING_CERT_PASSWORD SPARKLE_ED_PRIVATE_KEY; do
+          for name in SIGNING_CERT_P12_BASE64 SIGNING_CERT_PASSWORD SPARKLE_ED_PRIVATE_KEY; do
             [[ -n "${!name:-}" ]] || die "Secrets に $name がありません"
           done
-          # 公開した後で困らないよう、Homebrew の tap に書けるかも先に確かめる
-          [[ "$(GH_TOKEN="$HOMEBREW_TAP_GITHUB_TOKEN" gh api repos/2zk/homebrew-tap --jq .permissions.push)" == true ]] ||
-            die "HOMEBREW_TAP_GITHUB_TOKEN で 2zk/homebrew-tap に書き込めません（期限切れなど）"
 
       - name: スクリプトを検査
         run: |
@@ -52,7 +48,7 @@ jobs:
         run: swift test
 
       - name: 配布の試験（使い捨ての証明書と鍵を使う）
-        run: scripts/release/test.sh --brew
+        run: scripts/release/test.sh
 
   publish:
     needs: validate
@@ -123,44 +119,3 @@ jobs:
       - name: キーチェーンを消す
         if: always()
         run: security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
-
-  homebrew:
-    needs: publish
-    runs-on: macos-26
-    timeout-minutes: 15
-    steps:
-      - name: ソースコードを取得
-        uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: 版を確かめる
-        run: scripts/release/check-tag.sh "$GITHUB_REF_NAME"
-
-      - name: Homebrew の tap を取得
-        uses: actions/checkout@v6
-        with:
-          repository: 2zk/homebrew-tap
-          token: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
-          path: homebrew-tap
-
-      - name: Cask を更新する
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
-          # 作ったときの控えではなく、公開されたファイルから計算する
-          gh release download "$GITHUB_REF_NAME" --pattern "ClipPeek-$version.zip" --pattern "ClipPeek-$version.zip.sha256" --dir dist
-          (cd dist && shasum -a 256 -c "ClipPeek-$version.zip.sha256")
-          mkdir -p homebrew-tap/Casks
-          scripts/release/cask.sh "$version" "$(shasum -a 256 "dist/ClipPeek-$version.zip" | cut -d' ' -f1)" > homebrew-tap/Casks/clippeek.rb
-
-          cd homebrew-tap
-          git add Casks/clippeek.rb
-          if git diff --cached --quiet; then echo "Cask は最新です"; exit 0; fi
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -m "ClipPeek $version に更新"
-          git push

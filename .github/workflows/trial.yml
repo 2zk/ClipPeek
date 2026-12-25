@@ -1,6 +1,6 @@
 name: Trial build
 
-# 公開の前に人が確かめるための配布版を作る。リリースも Homebrew も更新しない。使い方は docs/RELEASING.md
+# 公開の前に人が確かめるための配布版を作る。リリースは作らない。使い方は docs/RELEASING.md
 on:
   workflow_dispatch:
     inputs:
@@ -28,7 +28,6 @@ jobs:
 
       - name: 版と設定を確かめる
         env:
-          HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
           IS_PRIVATE: ${{ github.event.repository.private }}
           VERSION: ${{ inputs.version }}
         shell: bash
@@ -40,8 +39,6 @@ jobs:
           # 公開のリポジトリでは、作ったものを誰でもダウンロードできてしまう
           [[ "$IS_PRIVATE" == true ]] || die "お試しの配布版は、非公開のリポジトリでだけ作れます"
           check_config
-          [[ "$(GH_TOKEN="$HOMEBREW_TAP_GITHUB_TOKEN" gh api repos/2zk/homebrew-tap --jq .permissions.push)" == true ]] ||
-            die "HOMEBREW_TAP_GITHUB_TOKEN で 2zk/homebrew-tap に書き込めません（未登録、期限切れなど）"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: 証明書を一時的なキーチェーンに読み込む
