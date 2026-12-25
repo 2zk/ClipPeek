@@ -78,7 +78,7 @@ gh workflow run trial.yml --repo 2zk/ClipPeek -f version=0.9.0
 ```
 
 終わったら、その実行のページから `ClipPeek-trial` をダウンロードし、[MANUAL_CHECKS.md](MANUAL_CHECKS.md) の「公開前」を確かめます。
-版を 0.X.Y にしておくと、正式な版を公開したときに、アプリ内の更新も試せます。
+版は、次に公開するものより小さくします。同じにすると、公開した版への更新がアプリに出ません。
 作ったものは 3 日で消えます。リポジトリを公開に切り替える前に、残っていれば実行ごと消してください（公開すると、誰でもダウンロードできるため）。
 
 ## リリースのしかた
@@ -87,11 +87,11 @@ gh workflow run trial.yml --repo 2zk/ClipPeek -f version=0.9.0
 2. タグを付けて送る（版は前より大きくする。小さい版は、途中で止まって公開されない）
 
    ```bash
-   git tag v1.0.0
+   git tag v0.9.0
    ```
 
    ```bash
-   git push origin v1.0.0
+   git push origin v0.9.0
    ```
 
 3. Actions の Release が最後まで成功したら、公開された DMG を入れて起動し、画面の見た目と [MANUAL_CHECKS.md](MANUAL_CHECKS.md) の 5 を確かめる
@@ -100,7 +100,7 @@ gh workflow run trial.yml --repo 2zk/ClipPeek -f version=0.9.0
 ### 失敗したとき
 
 - 公開の前に止まったときは、下書きのリリースが残るだけで、利用者には見えません。一時的な失敗なら、Actions で同じ実行をやり直せます。
-- 直すのにコミットが要るときは、送ったタグは動かさず、次の版（例: `v1.0.1`）で出し直します。
+- 直すのにコミットが要るときは、送ったタグは動かさず、次の版（例: `v0.9.1`）で出し直します。
 
 ## 手元で試す
 

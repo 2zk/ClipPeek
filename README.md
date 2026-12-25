@@ -8,6 +8,8 @@
 
 コピーした内容をあとから見返して、すぐ貼り付けられる Mac アプリです。`⌃⌘V` でパネルを開き、選んで `Return` を押すと貼り付けます。
 
+1.0.0 に向けて動作を確かめている段階です。気付いたことは [Issues](https://github.com/2zk/ClipPeek/issues) へお寄せください。履歴の内容やパスワードなど、公開したくないものは書かないでください。
+
 <img src="docs/images/panel-ja.png" width="480" alt="ClipPeek のパネル。履歴の一覧と、選んだ項目の内容が出ている">
 
 - **履歴**: テキスト、画像、ファイル。検索やピン留め、続けて貼ることもできます
@@ -24,8 +26,6 @@
 
 Apple シリコン搭載の Mac と、macOS 14 以降が必要です。動作を確認しているのは macOS 27 だけです。
 
-<!-- 公開前の確認: インストールと初回起動は、v1.0.0 の配布の形で書いてある。実際に配布したものの動きと合わせる -->
-
 [最新のリリース](https://github.com/2zk/ClipPeek/releases/latest)の DMG を開き、`ClipPeek.app` を `Applications` へドラッグします。
 
 Apple の公証は受けていません。最初に起動を止められたら、配布元を確かめたうえで、システム設定の「プライバシーとセキュリティ」にある「このまま開く」を押してください。
@@ -37,6 +37,8 @@ Apple の公証は受けていません。最初に起動を止められたら�
 ## English
 
 ClipPeek is a Mac app for looking back at what you copied and pasting it right away. Press `⌃⌘V` to open the panel, pick an item, and press `Return` to paste.
+
+ClipPeek is still being tested ahead of 1.0.0. Please report anything you notice in [Issues](https://github.com/2zk/ClipPeek/issues), and leave out anything you don't want public, such as passwords or your clipboard history.
 
 <img src="docs/images/panel-en.png" width="480" alt="The ClipPeek panel, showing clipboard history and the contents of the selected item">
 
