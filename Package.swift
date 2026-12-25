@@ -1,0 +1,34 @@
+// swift-tools-version: 6.2
+import PackageDescription
+
+let package = Package(
+    name: "ClipPeek",
+    platforms: [.macOS(.v14)],
+    dependencies: [
+        // アプリ内の更新（SPEC 11.7）。更新を入れる部分なので、版を固定し、上げるときは中身を確かめる
+        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.9.4"),
+    ],
+    targets: [
+        .target(
+            name: "ClipPeekCore",
+            swiftSettings: [.swiftLanguageMode(.v5), .enableExperimentalFeature("StrictConcurrency"),
+                            .enableUpcomingFeature("GlobalActorIsolatedTypesUsability")]
+        ),
+        .executableTarget(
+            name: "ClipPeek",
+            dependencies: ["ClipPeekCore", .product(name: "Sparkle", package: "Sparkle")],
+            // 状態はメインスレッドだけで触る。裏で動かすものだけに nonisolated を付け、取り違えをコンパイルで見つける
+            swiftSettings: [.swiftLanguageMode(.v5), .defaultIsolation(MainActor.self),
+                            .enableExperimentalFeature("StrictConcurrency"),
+                            .enableUpcomingFeature("GlobalActorIsolatedTypesUsability")],
+            linkerSettings: [.linkedFramework("Carbon"),
+                             // .app の中の Sparkle.framework を見つけられるようにする
+                             .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
+        ),
+        .testTarget(
+            name: "ClipPeekCoreTests",
+            dependencies: ["ClipPeekCore"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+    ]
+)

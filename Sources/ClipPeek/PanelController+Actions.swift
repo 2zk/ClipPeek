@@ -1,0 +1,325 @@
+import AppKit
+import ClipPeekCore
+
+extension PanelController {
+    // MARK: - 操作
+
+    @objc func doubleClicked() {
+        guard table.clickedRow >= 0 else { return }
+        // フォルダタブのファイルは既定のアプリで開く（SPEC 6.4）
+        if selectionIsFiles, !insertMode { openFiles(); return }
+        activate(.normal)
+    }
+
+    /// 選んでいるのがすべてフォルダタブのファイルか（すべてのタブから探しているときは、タブではなく行の種類で決める）
+    var selectionIsFiles: Bool {
+        let s = selectedRows
+        return !s.isEmpty && s.allSatisfy { if case .file = $0 { return true }; return false }
+    }
+
+    /// 種類（履歴・スニペット・ファイル）の違う行を一緒に選んでいるか
+    var selectionMixesKinds: Bool {
+        let kinds = Set(selectedRows.map { r -> Int in
+            switch r {
+            case .item: return 0
+            case .snippet: return 1
+            case .file: return 2
+            case .snippetFolder: return 3
+            }
+        })
+        return kinds.count > 1
+    }
+
+    /// エディタのカーソル位置に入れる経路か（「エディタへ入れる」モードか、固定中に直前に使っていたのがエディタ。SPEC 4.3）。
+    /// この経路では「Return で書式なし」の入れ替えを使わない
+    var insertsIntoEditor: Bool {
+        insertMode || (fixed && FocusTracker.shared.editorHadFocus && EditorController.shared.window.isVisible)
+    }
+
+    /// Return と「書式なしで貼る」を割り当てたキーの役割が入れ替わっているか（SPEC 5.7）。
+    /// キーの案内・一覧・右クリックメニューの名前を、実際の動きに合わせるために使う
+    var plainKeySwapped: Bool { model.settings.alwaysPlainText && !insertsIntoEditor }
+
+    /// onPasted: 貼った（エディタに入れた）履歴の項目の id。貼れなかったときは呼ばない
+    func activate(_ mode: PasteMode, onPasted: (([UUID]) -> Void)? = nil) {
+        // スニペットのフォルダは、貼るのではなく中に入る（SPEC 7.2）
+        if openSelectedSnippetFolder() { return }
+        let selected = selectedRows
+        guard !selected.isEmpty else { return }
+        if selectionMixesKinds {
+            HUD.shared.show(L("履歴の項目・スニペット・ファイルは、一緒には貼れません。種類ごとに選んでください", "History items, snippets, and files can’t be pasted together. Select one kind at a time."), duration: 2.5)
+            return
+        }
+        // 固定中に、直前に使っていたのがエディタのときも、エディタのカーソル位置に入れる（SPEC 4.3）
+        if insertsIntoEditor {
+            let items = selectedItems
+            insertIntoEditor(selected, plain: mode == .plain)
+            onPasted?(PasteAndDelete.pastedIDs(items, intoEditor: true))
+            return
+        }
+        let files = selectedFiles.map(\.url)
+        let items = selectedItems
+        pasteFromPanel { target in
+            if case .file = selected[0] {
+                // フォルダタブのファイル: 貼る前の内容に戻し、履歴に記録しない（SPEC 5.7）
+                if mode == .plain {
+                    PasteService.shared.pasteText(ItemWriter.formatPaths(files.map(\.path)), target: target)
+                } else {
+                    PasteService.shared.paste(target: target, after: .restorePrevious) { FileWriter.write(files, to: $0) }
+                }
+            } else if case .snippet = selected[0] {
+                // 入力欄があれば入力画面を出し、自動で入る値を埋めてから貼る（SPEC 7.3）
+                SnippetExpander.paste(selected.compactMap(\.snippet), target: target)
+            } else {
+                PasteService.shared.pasteHistoryItems(items, mode: mode, target: target, onPasted: onPasted)
+            }
+        }
+    }
+
+    /// 修飾キーと Return に割り当てた動き（SPEC 5.7）
+    func perform(_ action: ReturnAction) {
+        switch action {
+        case .plain: activate(.plain)
+        case .sequence: startSequence(reversed: false)
+        case .pasteAndDelete: pasteThenDelete()
+        case .none: NSSound.beep()
+        }
+    }
+
+    /// 貼った後に、その項目を履歴から消す（⌘Z で戻せる）
+    func pasteThenDelete() {
+        // 貼れたものだけを消す（貼り付け先を手前に出せなかったときや、まとめて貼って除いた画像は残す）
+        let delay = model.settings.restoreDelay + 1
+        activate(.normal) { ids in
+            // 貼り付けを終えるのを待ってから消す
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { AppModel.shared.delete(ids) }
+        }
+    }
+
+    /// 選んだ項目を、選んだ順（reversed なら逆順）に 1 つずつ貼り始める（SPEC 5.7）
+    func startSequence(reversed: Bool) {
+        if openSelectedSnippetFolder() { return }
+        var selected = selectedRows
+        guard !selected.isEmpty else { return }
+        if insertMode { return activate(.plain) }
+        if reversed { selected.reverse() }
+        let plain = model.settings.alwaysPlainText
+        let entries: [SequencePasteFlow.Entry] = selected.compactMap { row in
+            switch row {
+            case .item(let i):
+                let label = i.name ?? (i.kind == .text ? TextClassifier.excerpt(i.text ?? "", limit: 30) : (i.kind == .image ? L("画像", "Image") : (i.files?.first?.fileName ?? L("ファイル", "File"))))
+                return .init(label: label) { ItemWriter.write(i, mode: plain && i.kind == .text ? .plain : .normal, to: $0) }
+            case .snippet(_, let s):
+                // 順番に貼る間は入力画面を出せないので、入力欄は初期値で埋める。
+                // 始める時点で展開しておく（書くときはクリップボードを空にした後なので、{{clipboard}} が空になってしまう）
+                let text = SnippetExpander.expandWithoutForm(s)
+                return .init(label: s.title) { pb in
+                    SnippetContent(text: text, rtf: nil, imagePNG: s.imagePNG, cursorOffsetFromEnd: nil).write(to: pb)
+                }
+            case .file(let f):
+                return .init(label: f.name) { FileWriter.write([f.url], to: $0) }
+            case .snippetFolder:
+                return nil
+            }
+        }
+        pasteFromPanel { SequencePaster.shared.start(entries, target: $0) }
+    }
+
+    /// 変換してから貼る（SPEC 5.8）。貼った後は元の項目に戻し、変換したものは履歴に残さない
+    func pasteTransformed(_ text: String, original: ClipItem?) {
+        pasteFromPanel { target in
+            if let original {
+                PasteService.shared.paste(target: target, after: .put({ ItemWriter.write(original, mode: .normal, to: $0) })) {
+                    $0.setString(text, forType: .string)
+                }
+            } else {
+                PasteService.shared.pasteText(text, target: target)
+            }
+        }
+    }
+
+    /// 形式を変えた色をコピーする。クリップボードに残すコピーなので、履歴にも記録する（SPEC 5.7）
+    func copyText(_ text: String) {
+        model.copyAndRecord(text)
+        HUD.shared.show(L("「\(text)」をコピーしました", "Copied “\(text)”"), duration: 1.2)
+    }
+
+    /// 貼り付け先のアプリ。固定中は、固定ウィンドウをクリックする直前に手前にあったアプリ、それ以外はパネルを開く前のアプリ。
+    /// パネルを閉じる前に読む
+    var currentPasteTarget: NSRunningApplication? {
+        fixed ? FocusTracker.shared.currentExternalFrontmost() : target
+    }
+
+    /// 注釈エディタで開く（SPEC 9 章）。⌘Return では、パネルを開く前のアプリに貼る
+    func openAnnotationEditor(item: ClipItem) {
+        let target = currentPasteTarget
+        if !fixed { close() }
+        AnnotationEditorController.shared.openHistoryItem(item, target: target)
+    }
+
+    func openAnnotationEditor(file url: URL) {
+        let target = currentPasteTarget
+        if !fixed { close() }
+        AnnotationEditorController.shared.openFile(url, target: target)
+    }
+
+    /// パネルから貼る決まった手順: 貼り付け先を決め、パネルを隠してから貼り、固定中なら貼った後にまた出す
+    func pasteFromPanel(_ paste: (_ target: NSRunningApplication?) -> Void) {
+        let target = currentPasteTarget
+        if fixed { self.target = target }
+        let wasFixed = fixed
+        hideForPaste()
+        paste(target)
+        if wasFixed { reappearAfterPaste() }
+    }
+
+    /// 貼り付けの前に、キー入力を貼り付け先へ返す
+    func hideForPaste() {
+        closeQuickLook()
+        saveFrame()
+        footer.hidePopover()
+        window.orderOut(nil)
+        if !fixed { stopFolderWatching() }
+    }
+
+    /// 固定中は、貼った後にまた表示する（キー入力は貼り付け先に残す）
+    func reappearAfterPaste() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + model.settings.restoreDelay + 0.2) { [weak self] in
+            self?.window.orderFrontRegardless()
+        }
+    }
+
+    func insertIntoEditor(_ selected: [PanelRow], plain: Bool) {
+        // スニペットだけを選んだときは、入力画面を出して埋めてから入れる
+        let snippets = selected.compactMap(\.snippet)
+        if !snippets.isEmpty, snippets.count == selected.count {
+            if fixed { leaveInsertModeWhileFixed() } else { close() }
+            SnippetExpander.expand(snippets, separator: model.settings.separator.string) { content in
+                if let content { EditorController.shared.insertAtCursor(content.text) }
+            }
+            return
+        }
+        var parts: [String] = []
+        for r in selected {
+            switch r {
+            case .snippet(_, let s): parts.append(SnippetExpander.expandWithoutForm(s))
+            case .file(let f): parts.append(ItemWriter.formatPaths([f.url.path]))
+            case .snippetFolder: continue
+            case .item(let i):
+                switch i.kind {
+                case .text:
+                    if !plain, i.hasRichText, let attr = model.attributedText(for: i) {
+                        parts.append(RichText.markdown(from: attr).text)
+                    } else {
+                        parts.append(i.text ?? "")
+                    }
+                case .file: parts.append(ItemWriter.pathText(i))
+                case .image: continue
+                }
+            }
+        }
+        if fixed { leaveInsertModeWhileFixed() } else { close() }
+        EditorController.shared.insertAtCursor(parts.joined(separator: model.settings.separator.string))
+    }
+
+    /// 固定中にエディタへ入れた後は、「エディタへ入れる」モードを解く。
+    /// 次からは、直前に使っていたのがエディタかどうかで入れ先を決める（SPEC 4.3）
+    private func leaveInsertModeWhileFixed() {
+        guard insertMode else { return }
+        insertMode = false
+        updateModeLabel()
+        reload(selectFirst: false)
+    }
+
+    func copySelection() {
+        let items = selectedItems
+        if !items.isEmpty {
+            PasteService.shared.copyHistoryItems(items)
+            HUD.shared.show(items.count == 1 ? L("クリップボードにコピーしました", "Copied to the clipboard") : L("\(items.count) 件をつないでコピーしました", "Copied \(items.count) items joined together"), duration: 1.2)
+        } else if case .snippet? = selectedRows.first {
+            // 貼るときと同じく、選んだスニペットをすべてつなぐ（入力欄があれば尋ねる）
+            let snippets = selectedRows.compactMap(\.snippet)
+            close()
+            SnippetExpander.copy(snippets)
+        } else if !selectedFiles.isEmpty {
+            // フォルダタブの ⌘C: クリップボードに残し、ファイルタブにも記録する（SPEC 5.7）
+            let urls = selectedFiles.map(\.url)
+            let change = ClipboardMonitor.shared.writeOwn { pb in
+                pb.clearContents()
+                FileWriter.write(urls, to: pb)
+            }
+            if model.settings.recordFiles {
+                model.add(.files(paths: urls.map(\.path), sourceBundleID: Bundle.main.bundleIdentifier, sourceAppName: ClipItem.ownSourceName),
+                          imageData: nil, changeCount: change)
+            }
+            HUD.shared.show(urls.count == 1 ? L("ファイルをコピーしました", "Copied the file") : L("\(urls.count) 個のファイルをコピーしました", "Copied \(urls.count) files"), duration: 1.2)
+        }
+    }
+
+    func copyPaths() {
+        let paths = selectedItems.filter { $0.kind == .file }.map(ItemWriter.pathText) + selectedFiles.map { ItemWriter.formatPaths([$0.url.path]) }
+        guard !paths.isEmpty else { return }
+        let s = paths.joined(separator: "\n")
+        model.copyAndRecord(s)
+        HUD.shared.show(L("パスをコピーしました", "Copied the path"), duration: 1.2)
+    }
+
+    func togglePin() {
+        let ids = selectedItems.map(\.id)
+        guard !ids.isEmpty else { return }
+        model.history.togglePin(ids)
+        model.historyDidChange()
+    }
+
+    func deleteSelection() {
+        if selectionMixesKinds {
+            HUD.shared.show(L("ファイルと履歴の項目は、一緒には消せません。種類ごとに選んでください", "Files and history items can’t be deleted together. Select one kind at a time."), duration: 2.5)
+            return
+        }
+        if selectionIsFiles { trashSelection(); return }
+        let ids = selectedItems.map(\.id)
+        guard !ids.isEmpty else { return }
+        let firstIndex = table.selectedRowIndexes.first ?? 0
+        model.delete(ids)
+        reloadKeepingPosition(near: firstIndex)
+    }
+
+    /// 消した後に一覧を読み直し、消した場所に近い行を選ぶ
+    func reloadKeepingPosition(near index: Int) {
+        selectionOrder = []
+        reload(selectFirst: false)
+        if !rows.isEmpty { selectRows([min(index, rows.count - 1)]) }
+        updatePreview()
+    }
+
+    func openInEditor() {
+        guard !insertMode else { return }
+        if tab.registeredFolder != nil || searchAll, case .file(let f)? = selectedRows.first {
+            if f.isImage { openAnnotationEditor(file: f.url) }
+            return
+        }
+        let items = selectedItems.filter { $0.kind == .text }
+        if items.isEmpty {
+            if let image = selectedItems.first(where: { $0.kind == .image || $0.isAllImageFiles }) {
+                openAnnotationEditor(item: image)
+            } else if case .snippet(_, let s)? = selectedRows.first {
+                close()
+                EditorController.shared.open(text: s.body, target: target, notice: nil)
+            }
+            return
+        }
+        var notice: String?
+        var texts: [String] = []
+        for i in items {
+            if i.hasRichText, let attr = model.attributedText(for: i) {
+                let r = RichText.markdown(from: attr)
+                texts.append(r.text)
+                if r.lostFormatting { notice = L("Markdown にできない書式（文字の色や大きさなど）を外しました", "Removed formatting that Markdown can’t express (such as text color and size)") }
+            } else {
+                texts.append(i.text ?? "")
+            }
+        }
+        close()
+        EditorController.shared.open(text: texts.joined(separator: model.settings.separator.string), target: target, notice: notice)
+    }
+}

@@ -1,0 +1,76 @@
+name: Trial build
+
+# 公開の前に人が確かめるための配布版を作る。リリースも Homebrew も更新しない。使い方は docs/RELEASING.md
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "お試しの版（0.X.Y。正式な版への更新も試せるよう、公開する版より小さくする）"
+        required: true
+        default: "0.9.0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trial
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: ソースコードを取得
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: 版と設定を確かめる
+        env:
+          HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+          IS_PRIVATE: ${{ github.event.repository.private }}
+          VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source scripts/release/lib.sh
+          check_version "$VERSION"
+          [[ "$VERSION" == 0.* ]] || die "お試しの版は 0.X.Y にしてください: $VERSION"
+          # 公開のリポジトリでは、作ったものを誰でもダウンロードできてしまう
+          [[ "$IS_PRIVATE" == true ]] || die "お試しの配布版は、非公開のリポジトリでだけ作れます"
+          check_config
+          [[ "$(GH_TOKEN="$HOMEBREW_TAP_GITHUB_TOKEN" gh api repos/2zk/homebrew-tap --jq .permissions.push)" == true ]] ||
+            die "HOMEBREW_TAP_GITHUB_TOKEN で 2zk/homebrew-tap に書き込めません（未登録、期限切れなど）"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: 証明書を一時的なキーチェーンに読み込む
+        env:
+          SIGNING_CERT_P12_BASE64: ${{ secrets.SIGNING_CERT_P12_BASE64 }}
+          SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
+        run: scripts/release/import-certificate.sh "$RUNNER_TEMP/release.keychain-db"
+
+      - name: ZIP と DMG を作る
+        run: CLIPPEEK_SIGN_KEYCHAIN="$RUNNER_TEMP/release.keychain-db" scripts/release/build.sh "$VERSION"
+
+      # 更新情報は配らないが、更新ファイルに署名する鍵が正しいかをここで確かめておく
+      - name: 更新情報を作れるか確かめる
+        env:
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+        run: |
+          echo "お試しの版" > "dist/ClipPeek-$VERSION.md"
+          scripts/release/appcast.sh "$VERSION"
+
+      - name: DMG を渡す
+        uses: actions/upload-artifact@v7
+        with:
+          name: ClipPeek-trial
+          path: |
+            dist/*.dmg
+            dist/*.dmg.sha256
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: キーチェーンを消す
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true

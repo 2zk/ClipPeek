@@ -1,0 +1,166 @@
+name: Release
+
+# vX.Y.Z のタグを送ると、配布版を作って公開する。手順と、要る Secrets は docs/RELEASING.md
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: ソースコードを取得
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: タグと設定を確かめる
+        env:
+          HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+          SIGNING_CERT_P12_BASE64: ${{ secrets.SIGNING_CERT_P12_BASE64 }}
+          SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          scripts/release/check-tag.sh "$GITHUB_REF_NAME"
+          source scripts/release/lib.sh
+          check_config
+          for name in HOMEBREW_TAP_GITHUB_TOKEN SIGNING_CERT_P12_BASE64 SIGNING_CERT_PASSWORD SPARKLE_ED_PRIVATE_KEY; do
+            [[ -n "${!name:-}" ]] || die "Secrets に $name がありません"
+          done
+          # 公開した後で困らないよう、Homebrew の tap に書けるかも先に確かめる
+          [[ "$(GH_TOKEN="$HOMEBREW_TAP_GITHUB_TOKEN" gh api repos/2zk/homebrew-tap --jq .permissions.push)" == true ]] ||
+            die "HOMEBREW_TAP_GITHUB_TOKEN で 2zk/homebrew-tap に書き込めません（期限切れなど）"
+
+      - name: スクリプトを検査
+        run: |
+          command -v shellcheck >/dev/null || brew install shellcheck
+          shellcheck -x scripts/*.sh scripts/release/*.sh
+
+      - name: 試験
+        run: swift test
+
+      - name: 配布の試験（使い捨ての証明書と鍵を使う）
+        run: scripts/release/test.sh --brew
+
+  publish:
+    needs: validate
+    runs-on: macos-26
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - name: ソースコードを取得
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # 後でここからやり直したときに、その間に出た新しい版を追い越さないよう、もう一度確かめる
+      - name: 版を決める
+        run: |
+          scripts/release/check-tag.sh "$GITHUB_REF_NAME"
+          echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+      - name: 証明書を一時的なキーチェーンに読み込む
+        env:
+          SIGNING_CERT_P12_BASE64: ${{ secrets.SIGNING_CERT_P12_BASE64 }}
+          SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
+        run: scripts/release/import-certificate.sh "$RUNNER_TEMP/release.keychain-db"
+
+      - name: ZIP と DMG を作る
+        run: CLIPPEEK_SIGN_KEYCHAIN="$RUNNER_TEMP/release.keychain-db" scripts/release/build.sh "$VERSION"
+
+      - name: リリースノートを作る
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+            -f tag_name="$GITHUB_REF_NAME" --jq .body > "dist/ClipPeek-$VERSION.md"
+
+      - name: 更新情報を作る
+        env:
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+        run: scripts/release/appcast.sh "$VERSION"
+
+      # すべてのファイルがそろうまで下書きにしておく（途中で止まっても、利用者に不完全な版を見せない）
+      - name: 下書きのリリースを作り、ファイルを載せる
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if draft="$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            [[ "$draft" == true ]] || { echo "公開済みのリリースは上書きしません: $GITHUB_REF_NAME" >&2; exit 1; }
+            gh release edit "$GITHUB_REF_NAME" --title "ClipPeek $VERSION" --notes-file "dist/ClipPeek-$VERSION.md"
+          else
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+              --title "ClipPeek $VERSION" --notes-file "dist/ClipPeek-$VERSION.md"
+          fi
+          files=("ClipPeek-$VERSION".{zip,zip.sha256,dmg,dmg.sha256,md} appcast.xml)
+          gh release upload "$GITHUB_REF_NAME" "${files[@]/#/dist/}" --clobber
+          uploaded="$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name')"
+          for file in "${files[@]}"; do
+            grep -Fxq "$file" <<<"$uploaded" || { echo "載っていません: $file" >&2; exit 1; }
+          done
+
+      - name: 公開する
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+
+      - name: キーチェーンを消す
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
+
+  homebrew:
+    needs: publish
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - name: ソースコードを取得
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: 版を確かめる
+        run: scripts/release/check-tag.sh "$GITHUB_REF_NAME"
+
+      - name: Homebrew の tap を取得
+        uses: actions/checkout@v6
+        with:
+          repository: 2zk/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+          path: homebrew-tap
+
+      - name: Cask を更新する
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          # 作ったときの控えではなく、公開されたファイルから計算する
+          gh release download "$GITHUB_REF_NAME" --pattern "ClipPeek-$version.zip" --pattern "ClipPeek-$version.zip.sha256" --dir dist
+          (cd dist && shasum -a 256 -c "ClipPeek-$version.zip.sha256")
+          mkdir -p homebrew-tap/Casks
+          scripts/release/cask.sh "$version" "$(shasum -a 256 "dist/ClipPeek-$version.zip" | cut -d' ' -f1)" > homebrew-tap/Casks/clippeek.rb
+
+          cd homebrew-tap
+          git add Casks/clippeek.rb
+          if git diff --cached --quiet; then echo "Cask は最新です"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "ClipPeek $version に更新"
+          git push

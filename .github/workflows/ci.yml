@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: ソースコードを取得
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: スクリプトを検査
+        run: |
+          command -v shellcheck >/dev/null || brew install shellcheck
+          shellcheck -x scripts/*.sh scripts/release/*.sh
+
+      - name: 試験
+        run: swift test
+
+      - name: 配布の試験（使い捨ての証明書と鍵を使う）
+        run: scripts/release/test.sh --brew

@@ -1,0 +1,132 @@
+# リリース
+
+`vX.Y.Z` のタグを送ると、GitHub Actions（[release.yml](../.github/workflows/release.yml)）が配布版を作って公開し、
+Homebrew の `2zk/homebrew-tap` を更新します。Apple Developer Program には加入していないので、自己署名で、公証は受けません。
+
+## 最初の 1 回だけの準備
+
+証明書と鍵は、**なくしたり作り直したりすると利用者に影響します**。
+
+| もの | 作り直すと |
+| --- | --- |
+| 配布用の証明書 | 利用者は、アクセシビリティなどの許可を出し直すことになる |
+| 更新ファイルに署名する鍵 | 配布済みの ClipPeek は、アプリ内の更新を受け取れなくなる |
+
+パスワードマネージャーなど、この Mac の外にも控えを置いてください。秘密の値は、リポジトリ、チャット、Issue に貼らないでください。
+
+### 1. 配布用の証明書
+
+```bash
+scripts/release/create-certificate.sh ~/ClipPeek-secrets
+```
+
+パスワードを尋ねられるので、12 文字以上で決めます。表示された `RELEASE_CERT_SHA256="…"` の行を、
+[scripts/release/config.sh](../scripts/release/config.sh) の同じ行と置き換えます（公開してよい値です）。
+
+### 2. 更新ファイルに署名する鍵
+
+`--account ClipPeek` を必ず付けてください。付けないと、ほかのアプリの鍵がこの Mac にあるときに、それが使われます。
+
+```bash
+swift package resolve
+```
+
+```bash
+.build/artifacts/sparkle/Sparkle/bin/generate_keys --account ClipPeek
+```
+
+表示された公開鍵（`SUPublicEDKey` の値）を、`scripts/release/config.sh` の `RELEASE_UPDATE_PUBLIC_KEY` に書きます。
+秘密鍵は、この Mac のキーチェーンに入ります。次のコマンドで、控えのファイルに書き出します。
+
+```bash
+.build/artifacts/sparkle/Sparkle/bin/generate_keys --account ClipPeek -x ~/ClipPeek-secrets/sparkle-private-key
+```
+
+`config.sh` の 2 つの値は、コミットして `main` に送っておきます。どちらかが空の間は、リリースは途中で止まります。
+
+### 3. GitHub の Secrets
+
+リポジトリの Settings › Secrets and variables › Actions に登録します。コマンドで登録すると、値が画面に出ません。
+
+| 名前 | 中身 |
+| --- | --- |
+| `SIGNING_CERT_P12_BASE64` | 証明書の p12 を Base64 にしたもの |
+| `SIGNING_CERT_PASSWORD` | p12 のパスワード |
+| `SPARKLE_ED_PRIVATE_KEY` | 更新ファイルに署名する秘密鍵 |
+| `HOMEBREW_TAP_GITHUB_TOKEN` | `2zk/homebrew-tap` の Contents だけに書き込めるトークン（fine-grained）。期限が切れたら作り直す |
+
+```bash
+base64 -i ~/ClipPeek-secrets/ClipPeek-signing.p12 | gh secret set SIGNING_CERT_P12_BASE64 --repo 2zk/ClipPeek
+```
+
+```bash
+gh secret set SIGNING_CERT_PASSWORD --repo 2zk/ClipPeek
+```
+
+```bash
+gh secret set SPARKLE_ED_PRIVATE_KEY --repo 2zk/ClipPeek < ~/ClipPeek-secrets/sparkle-private-key
+```
+
+```bash
+gh secret set HOMEBREW_TAP_GITHUB_TOKEN --repo 2zk/ClipPeek
+```
+
+登録した値で配布版を作れること（下の「公開の前に試す」）と、控えがあることを確かめたら、`~/ClipPeek-secrets` は消します。
+
+## 公開の前に試す
+
+リポジトリが非公開の間は、公開せずに配布版だけを作れます。リリースも Homebrew も更新しません。
+Actions の「Trial build」を手動で動かすか、次のコマンドを実行します。
+
+```bash
+gh workflow run trial.yml --repo 2zk/ClipPeek -f version=0.9.0
+```
+
+終わったら、その実行のページから `ClipPeek-trial` をダウンロードし、[MANUAL_CHECKS.md](MANUAL_CHECKS.md) の「公開前」を確かめます。
+版を 0.X.Y にしておくと、正式な版を公開したときに、アプリ内の更新も試せます。
+作ったものは 3 日で消えます。リポジトリを公開に切り替える前に、残っていれば実行ごと消してください（公開すると、誰でもダウンロードできるため）。
+
+## リリースのしかた
+
+1. `main` の CI が成功していることを確かめる
+2. タグを付けて送る（版は前より大きくする。小さい版は、途中で止まって公開されない）
+
+   ```bash
+   git tag v1.0.0
+   ```
+
+   ```bash
+   git push origin v1.0.0
+   ```
+
+3. Actions の Release が最後まで成功したら、公開された DMG を入れて起動し、画面の見た目と [MANUAL_CHECKS.md](MANUAL_CHECKS.md) の 5 を確かめる
+   （GitHub では手元と違う版の Xcode で作るので、見た目や動きが変わることがある）
+
+### 失敗したとき
+
+- 公開の前に止まったときは、下書きのリリースが残るだけで、利用者には見えません。一時的な失敗なら、Actions で同じ実行をやり直せます。
+- 直すのにコミットが要るときは、送ったタグは動かさず、次の版（例: `v1.0.1`）で出し直します。
+- Homebrew の更新だけが失敗したときは、その部分だけをやり直せます。
+
+## 手元で試す
+
+使い捨ての証明書と鍵で、配布の全工程を試します。配布用の鍵は使わず、どこにも公開しません。
+
+```bash
+scripts/release/test.sh
+```
+
+`--brew` を付けると、Homebrew の Cask の書き方も調べます（検査に使う部品が Homebrew の中に入り、Homebrew の開発者モードがオンになります。
+手元で使ったら `brew developer off` で戻してください。GitHub Actions では毎回付けて動かしています）。
+
+## 作られるもの
+
+| ファイル | 使うところ |
+| --- | --- |
+| `ClipPeek-X.Y.Z.dmg` | 手動でのインストール |
+| `ClipPeek-X.Y.Z.zip` | アプリ内の更新と Homebrew |
+| `*.sha256` | 上の 2 つのチェックサム |
+| `ClipPeek-X.Y.Z.md` | リリースノート（アプリの更新の案内に出る） |
+| `appcast.xml` | アプリが新しい版を見つけるための更新情報 |
+
+ビルド番号（`CFBundleVersion`）は版と同じにします。アプリはこの値で新しいかどうかを比べます。
