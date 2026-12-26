@@ -330,10 +330,12 @@ final class FolderService {
         return true
     }
 
-    /// ゴミ箱に入れる。同じファイルを入れている途中なら、何もしない
-    /// （一覧が更新される前にもう一度押されると、もうないファイルを送って「入れられない」と知らせてしまうため）
+    /// ゴミ箱に入れる。すでに入れている途中のものは除く
+    /// （一覧が更新される前にもう一度押されると、もうないファイルを送って「入れられない」と知らせてしまうため）。
+    /// 残りがなければ何もせず、completion も呼ばない（先に始めたほうが知らせる）
     func trash(_ urls: [URL], completion: @escaping @MainActor (Bool) -> Void) {
-        guard trashing.isDisjoint(with: urls) else { return }
+        let urls = urls.filter { !trashing.contains($0) }
+        guard !urls.isEmpty else { return }
         trashing.formUnion(urls)
         NSWorkspace.shared.recycle(urls) { [weak self] moved, error in
             DispatchQueue.main.async { [weak self] in

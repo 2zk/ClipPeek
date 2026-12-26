@@ -213,7 +213,7 @@ final class PauseStateTests: XCTestCase {
         XCTAssertFalse(PauseState.until(now).isActive(at: now))
     }
 
-    func testPauseConsumeOnCapture() {
+    func testPauseStopsCaptureAndUsesOnce() {
         let now = Date(timeIntervalSince1970: 1_000_000)
 
         // 止めていなければ取り込む

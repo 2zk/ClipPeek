@@ -53,6 +53,19 @@ final class MarkdownTests: XCTestCase {
         XCTAssertEqual(bold("`a**b**c`"), [])
         XCTAssertEqual(Markdown.inlineHTML("`a**b**c`"), "<code style=\"font-family:Menlo,monospace\">a**b**c</code>")
         XCTAssertEqual(bold("[x](https://h/**a**/b) https://h/**c**"), [])
+        // 斜体と _ の強調も同じ。外にあるものは、これまでどおり当たる
+        func hits(_ pattern: String, _ s: String) -> Int {
+            let masked = Markdown.inlineSpans(s).masked
+            return Markdown.regex(pattern)!.numberOfMatches(in: masked, range: NSRange(location: 0, length: (masked as NSString).length))
+        }
+        for s in ["`_a_ *b* __c__`", "[x](https://h/_a_/*b*/__c__)", "https://h/_a_/*b*/__c__"] {
+            for p in [MarkdownPattern.italicUnderscore, MarkdownPattern.italicAsterisk, MarkdownPattern.boldUnderscore] {
+                XCTAssertEqual(hits(p, s), 0, "\(p) \(s)")
+            }
+        }
+        XCTAssertEqual(hits(MarkdownPattern.italicUnderscore, "`x` _a_"), 1)
+        XCTAssertEqual(hits(MarkdownPattern.italicAsterisk, "`x` *a*"), 1)
+        XCTAssertEqual(hits(MarkdownPattern.boldUnderscore, "`x` __a__"), 1)
         // 強調の中にコードがあるときは、全体を強調にする。絵文字があっても位置はずれない
         XCTAssertEqual(bold("🍣**a `b` c**"), [NSRange(location: 2, length: 11)])
         let spans = Markdown.inlineSpans("`c` [l](u) https://h []() [a]()")

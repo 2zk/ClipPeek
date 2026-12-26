@@ -474,8 +474,9 @@ final class FolderPeekController: NSObject {
     /// 確認は小窓の中に出す。別の窓（NSAlert）にすると、ボタンを押したときに ClipPeek が手前のアプリになり、
     /// キーと Quick Look も小窓から離れてしまう
     private func trash(_ urls: [URL], alwaysConfirm: Bool = false) {
-        // 入れている途中のファイルは、確かめる画面も出さない
-        guard !urls.isEmpty, confirmView == nil, FolderService.shared.trashing.isDisjoint(with: urls) else { return }
+        // 入れている途中のファイルは除く（それだけなら、確かめる画面も出さない）
+        let urls = urls.filter { !FolderService.shared.trashing.contains($0) }
+        guard !urls.isEmpty, confirmView == nil else { return }
         guard alwaysConfirm || model.settings.confirmTrash else { moveToTrash(urls); return }
         let view = PeekConfirmView(message: FolderService.trashQuestion(urls), offersSuppression: !alwaysConfirm)
         view.onAnswer = { [weak self, weak view] ok in

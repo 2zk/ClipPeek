@@ -227,6 +227,11 @@ if let i = CommandLine.arguments.firstIndex(of: "--ocr-selftest"), CommandLine.a
     OCRSelfTest.run(output: CommandLine.arguments[i + 1], input: CommandLine.arguments.count > i + 2 ? CommandLine.arguments[i + 2] : nil)
     exit(0)
 }
+// 出力先などを付け忘れたときに、アプリとして起動して普段の履歴を開かないようにする
+if let name = CommandLine.arguments.first(where: { $0.hasSuffix("-selftest") }) {
+    print("\(name) の引数が足りないか、名前が違います（使い方は main.swift）")
+    exit(2)
+}
 #endif
 
 // 2 つ目の ClipPeek は動かさない（履歴を取り合って壊さないように）

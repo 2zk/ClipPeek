@@ -167,7 +167,7 @@ extension PanelController {
     /// ファイルをゴミ箱に入れる。「次回から確認しない」を選ぶまでは確かめる。
     /// alwaysConfirm は、押し間違えやすい Delete だけのとき。その設定によらず毎回確かめる
     func trashSelection(alwaysConfirm: Bool = false) {
-        let urls = selectedFiles.map(\.url)
+        let urls = selectedFiles.map(\.url).filter { !FolderService.shared.trashing.contains($0) }
         guard !urls.isEmpty else { return }
         let firstIndex = table.selectedRowIndexes.first ?? 0
         let go = { [weak self] in
