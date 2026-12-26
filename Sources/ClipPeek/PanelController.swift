@@ -235,6 +235,7 @@ final class PanelController: NSObject {
         grid.allowsEmptySelection = true
         grid.dataSource = self
         grid.delegate = self
+        grid.onClick = { [weak self] in if $0 != nil { self?.gridSelectionChanged() } }
         grid.backgroundColors = [.clear]
         grid.setDraggingSourceOperationMask(.copy, forLocal: false)
         grid.setAccessibilityLabel(L("一覧（サムネイル）", "List (thumbnails)"))

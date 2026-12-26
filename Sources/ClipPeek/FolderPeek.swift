@@ -106,7 +106,10 @@ final class FolderPeekController: NSObject {
         grid.setDraggingSourceOperationMask(.copy, forLocal: false)
         grid.setAccessibilityLabel(L("フォルダの中身", "Folder contents"))
         grid.onClick = { [weak self] in
-            if let i = $0 { self?.selectOnly(i) }
+            if let i = $0 {
+                self?.cursor = i
+                self?.selectionChanged()
+            }
             self?.takeKey()
         }
         grid.menuForItem = { [weak self] in self?.menu(for: $0) }
@@ -329,16 +332,6 @@ final class FolderPeekController: NSObject {
 
     private func select<S: Sequence>(_ indices: S) where S.Element == Int {
         grid.selectionIndexPaths = Set(indices.map { IndexPath(item: $0, section: 0) })
-    }
-
-    /// 複数を選んだ中の 1 つをクリックしたら、それだけを選ぶ（Finder と同じ）。
-    /// macOS の一覧は選択を変えないので、1 つだけ消すつもりで全部消してしまわないように
-    private func selectOnly(_ index: Int) {
-        guard entries.indices.contains(index), grid.selectionIndexPaths.count > 1,
-              grid.selectionIndexPaths.contains(IndexPath(item: index, section: 0)) else { return }
-        cursor = index
-        select([index])
-        selectionChanged()
     }
 
     private func scrollTo(_ index: Int) {
@@ -841,30 +834,12 @@ extension FolderPeekController: NSCollectionViewDataSource, NSCollectionViewDele
 /// 小窓の一覧。クリックなら小窓がキーを受け、ドラッグなら作業中のアプリにキーを残す。
 /// 項目の上のクリックは GridCellView（takesFirstClick）が受けてから、ここに回ってくる。
 /// macOS の indexPathForItem(at:) は hitTest を使うので、ここで hitTest を上書きして一覧に集めてはいけない
-private final class PeekCollectionView: NSCollectionView {
+private final class PeekCollectionView: GridCollectionView {
     var menuForItem: ((Int) -> NSMenu?)?
-    /// 離したときに呼ぶ。修飾キーなしで項目をクリックしたときは、その番号を渡す
-    var onClick: ((Int?) -> Void)?
-    /// 今の押下からドラッグが始まった
-    var dragged = false
 
-    override var acceptsFirstResponder: Bool { false }
     override var needsPanelToBecomeKey: Bool { false }
     override var mouseDownCanMoveWindow: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    override func mouseDown(with event: NSEvent) {
-        dragged = false
-        super.mouseDown(with: event)
-    }
-
-    /// 選択は離したときに決まる
-    override func mouseUp(with event: NSEvent) {
-        super.mouseUp(with: event)
-        guard !dragged, event.clickCount < 2 else { return }
-        let plain = event.modifierFlags.isDisjoint(with: [.command, .shift, .control, .option])
-        onClick?(plain ? indexPathForItem(at: convert(event.locationInWindow, from: nil))?.item : nil)
-    }
 
     override func menu(for event: NSEvent) -> NSMenu? {
         indexPathForItem(at: convert(event.locationInWindow, from: nil)).flatMap { menuForItem?($0.item) }

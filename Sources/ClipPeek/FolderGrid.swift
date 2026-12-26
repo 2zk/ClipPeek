@@ -5,8 +5,34 @@ import ClipPeekCore
 
 /// フォルダタブのサムネイルの格子。選択の元はパネルの表（見えないまま残す）で、ここはその写しを見せる。
 /// キー入力は検索欄に残したいので、操作中の部品にはならない
-final class GridCollectionView: NSCollectionView {
+class GridCollectionView: NSCollectionView {
     override var acceptsFirstResponder: Bool { false }
+
+    /// クリックして離したときに呼ぶ（ダブルクリックとドラッグでは呼ばない）。
+    /// 複数を選んだ中の 1 つをクリックして、それだけを選び直したときは、その番号を渡す
+    var onClick: ((Int?) -> Void)?
+    /// 今の押下からドラッグが始まった（使う側が、ドラッグが始まった知らせで true にする）
+    var dragged = false
+
+    override func mouseDown(with event: NSEvent) {
+        dragged = false
+        super.mouseDown(with: event)
+    }
+
+    /// 選択は離したときに決まる
+    override func mouseUp(with event: NSEvent) {
+        super.mouseUp(with: event)
+        guard !dragged, event.clickCount < 2 else { return }
+        // Finder と同じく、複数を選んだ中の 1 つをクリックしたら、それだけを選ぶ。
+        // macOS の一覧は選択を変えないので、1 つだけ消すつもりで全部消してしまう
+        var narrowed: Int?
+        if event.modifierFlags.isDisjoint(with: [.command, .shift, .control, .option]), selectionIndexPaths.count > 1,
+           let path = indexPathForItem(at: convert(event.locationInWindow, from: nil)), selectionIndexPaths.contains(path) {
+            selectionIndexPaths = [path]
+            narrowed = path.item
+        }
+        onClick?(narrowed)
+    }
 }
 
 final class GridCell: NSCollectionViewItem {
