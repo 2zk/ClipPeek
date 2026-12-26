@@ -1,9 +1,10 @@
 import AppKit
 import ClipPeekCore
 
-// MARK: - フォルダタブのグリッド表示（SPEC 6.3）
+// MARK: - グリッド表示（SPEC 6.3）
 
-/// フォルダタブのサムネイルの格子。選択の元はパネルの表（見えないまま残す）で、ここはその写しを見せる。
+/// サムネイルの格子。フォルダタブと画像タブでは、選択の元はパネルの表（見えないまま残す）で、ここはその写しを見せる。
+/// フォルダ常時表示の小窓（PeekCollectionView）では、ここの選択をそのまま使う。
 /// キー入力は検索欄に残したいので、操作中の部品にはならない
 class GridCollectionView: NSCollectionView {
     override var acceptsFirstResponder: Bool { false }
@@ -33,7 +34,7 @@ class GridCollectionView: NSCollectionView {
         guard !dragged, event.clickCount < 2 else { return }
         // macOS の一覧は選択を変えないので、そのままでは 1 つだけ消すつもりで全部消してしまう
         let narrowed = GridClick.narrowed(pressed: press?.item, released: item(at: event), selectionAtPress: press?.selection ?? [],
-                                          hasModifiers: !event.modifierFlags.isDisjoint(with: [.command, .shift, .control, .option]), dragged: dragged)
+                                          hasModifiers: !event.modifierFlags.isDisjoint(with: [.command, .shift, .control, .option]))
         if let narrowed { selectionIndexPaths = [IndexPath(item: narrowed, section: 0)] }
         onClick?(narrowed)
     }

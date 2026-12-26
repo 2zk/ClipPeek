@@ -9,7 +9,7 @@ final class KeyPanel: NSPanel {
     /// true を返したキーはパネルの操作として使い、検索欄には渡さない
     var keyHandler: ((NSEvent) -> Bool)?
 
-    /// キーを受けてよいか。フォルダ常時表示の小窓は、クリックされたときだけ true にする
+    /// キーを受けてよいか。フォルダ常時表示の小窓は、クリックしたときなど、操作に使う間だけ true にする
     /// （出し続けるので、ほかの窓を閉じたときに macOS が次のキーの窓として選ばないように）
     var acceptsKey = true
     override var canBecomeKey: Bool { acceptsKey && !Self.yieldingKey }
@@ -78,9 +78,53 @@ final class KeyPanel: NSPanel {
     }
 }
 
-/// Quick Look の窓はアプリに 1 つしかないので、パネルと小窓のどちらが出したものかを覚えておく
+/// Quick Look の窓はアプリに 1 つしかなく、パネルと小窓で分け合う。
+/// どちらが出したものかと、窓そのものに付ける見た目・置き場所を、ここでまとめて扱う（SPEC 6.4）
 enum QuickLookOwnership {
     static weak var owner: AnyObject?
+
+    /// owner が出した Quick Look が見えているか
+    static func isVisible(for owner: AnyObject) -> Bool {
+        self.owner === owner && QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible
+    }
+
+    /// 枠の色を付ける前の見た目。色を付けない設定のときに戻す
+    private static var originalLook: (titlebarTransparent: Bool, background: NSColor)?
+
+    /// 枠の色。FloatPeek と同じく、窓の背景に色を付けてタイトルバーを透かし、画像の周りを色の枠にする。
+    /// 初めて色を付ける前の見た目を覚えておき、色を付けないときはそれに戻す。一度も色を付けていなければ触らない
+    static func applyFrameColor(_ ql: QLPreviewPanel) {
+        let s = AppModel.shared.settings
+        if s.quickLookFrameColored {
+            if originalLook == nil { originalLook = (ql.titlebarAppearsTransparent, ql.backgroundColor) }
+            ql.titlebarAppearsTransparent = true
+            ql.backgroundColor = NSColor(rgba: s.quickLookFrameColor)
+        } else if let originalLook {
+            ql.titlebarAppearsTransparent = originalLook.titlebarTransparent
+            ql.backgroundColor = originalLook.background
+        }
+    }
+
+    /// 設定が変わったとき、開いている Quick Look にもすぐ反映する（パネルと小窓のどちらが出したものでも）
+    static func settingsChanged() {
+        if let owner, isVisible(for: owner) { applyFrameColor(QLPreviewPanel.shared()) }
+    }
+
+    /// Quick Look が window に重なっていたら、画面の空いている側（左右、足りなければ上下）へずらす。
+    /// 入りきらないときは、縦横の比を保ったまま縮める。どこにも置けないときはそのままにする
+    static func keep(beside window: NSWindow) {
+        guard let ql = QLPreviewPanel.shared(), !ql.styleMask.contains(.fullScreen), ql.frame.intersects(window.frame),
+              let screen = window.screen ?? NSScreen.main,
+              let frame = QuickLookPlacement.frame(for: ql.frame.size, beside: window.frame, in: screen.visibleFrame),
+              frame != ql.frame else { return }
+        ql.setFrame(frame, display: true, animate: false)
+    }
+
+    /// 出している複数のファイルの中で、前後のものを見る（端まで行ったら反対の端へ）
+    static func step(_ delta: Int, count: Int) {
+        guard count > 1, let ql = QLPreviewPanel.shared() else { return }
+        ql.currentPreviewItemIndex = ((ql.currentPreviewItemIndex + delta) % count + count) % count
+    }
 }
 
 /// Quick Look に見せるファイル

@@ -6,7 +6,7 @@ extension PanelController {
 
     @objc func doubleClicked() {
         guard table.clickedRow >= 0 else { return }
-        // フォルダタブのファイルは既定のアプリで開く（SPEC 6.4）
+        // フォルダタブのファイルは、既定のアプリか、設定によっては注釈エディタで開く（SPEC 6.4）
         if selectionIsFiles, !insertMode { openFiles(); return }
         activate(.normal)
     }
@@ -39,6 +39,11 @@ extension PanelController {
     /// Return と「書式なしで貼る」を割り当てたキーの役割が入れ替わっているか（SPEC 5.7）。
     /// キーの案内・一覧・右クリックメニューの名前を、実際の動きに合わせるために使う
     var plainKeySwapped: Bool { model.settings.alwaysPlainText && !insertsIntoEditor }
+
+    /// 今選んでいる項目を貼るとき、役割が入れ替わるか
+    func plainKeySwapped(for items: [ClipItem]) -> Bool {
+        !insertsIntoEditor && PlainTextSwap.applies(alwaysPlain: model.settings.alwaysPlainText, kinds: items.map(\.kind))
+    }
 
     /// onPasted: 貼った（エディタに入れた）履歴の項目の id。貼れなかったときは呼ばない
     func activate(_ mode: PasteMode, onPasted: (([UUID]) -> Void)? = nil) {
@@ -244,6 +249,51 @@ extension PanelController {
         } else if !selectedFiles.isEmpty {
             FileWriter.copyAndRecord(selectedFiles.map(\.url))
         }
+    }
+
+    // MARK: 取り消し
+
+    /// 履歴の削除とゴミ箱を、どのタブで行ったかにかかわらず、新しいものから 1 つずつ取り消す（SPEC 5.9）
+    func undoLast() {
+        if FolderService.shared.refusesUndoWhileTrashing() { return }
+        let next = model.undoJournal.popNext { [model] kind in
+            switch kind {
+            case .historyDelete: return model.history.hasUndoableDelete()
+            case .fileTrash: return FolderService.shared.canUndoTrash
+            }
+        }
+        switch next {
+        case .historyDelete?: restoreDeleted()
+        case .fileTrash?: undoTrash()
+        case nil:
+            // 記録の上限を超えて順番がわからなくなったゴミ箱も、残っていれば戻す
+            if FolderService.shared.canUndoTrash { undoTrash() } else { HUD.shared.show(L("取り消せる操作はありません", "Nothing to undo"), duration: 1.5) }
+        }
+    }
+
+    /// 削除した項目を戻し、そのタブに切り替えて選んだ状態で見せる
+    func restoreDeleted() {
+        let result = model.undoDelete()
+        guard let restored = result?.restored, let first = restored.first else {
+            if result?.hadDuplicates == true {
+                // 消した後に同じ内容をまたコピーしていたため、戻さずに今ある項目を残した
+                HUD.shared.show(L("同じ内容がすでに履歴にあるため、戻す項目はありません", "Nothing to restore because the same content is already in the history"), duration: 2)
+            } else {
+                HUD.shared.show(L("戻せる項目はありません", "Nothing to restore"), duration: 1.5)
+            }
+            return
+        }
+        var message = restored.count == 1 ? L("削除した項目を戻しました", "Restored the deleted item") : L("削除した \(restored.count) 件を戻しました", "Restored \(restored.count) deleted items")
+        if let t = HistoryTab.allCases.first(where: { $0.contains(first) }).map(PanelTab.history), t != tab {
+            if PanelTab.all.contains(t) {
+                select(tab: t)
+            } else {
+                message += L("（\(t.hiddenNotice)）", " (\(t.hiddenNotice))")
+            }
+        }
+        selectionOrder = restored.map(\.id.uuidString)
+        reload(selectFirst: false)
+        HUD.shared.show(message, duration: 1.5)
     }
 
     func copyPaths() {

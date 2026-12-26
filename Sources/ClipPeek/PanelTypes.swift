@@ -65,13 +65,13 @@ enum PanelTab: Equatable {
         switch self {
         case .history(let t): return t.rawValue
         case .snippets: return "snippets"
-        case .folder(let id): return "folder:" + id.uuidString
+        case .folder(let id): return TabLayout.folderKey(id)
         }
     }
 
     init?(key: String) {
         if key == "snippets" { self = .snippets; return }
-        if key.hasPrefix("folder:"), let id = UUID(uuidString: String(key.dropFirst("folder:".count))) {
+        if let id = TabLayout.folderID(key) {
             self = .folder(id)
             return
         }

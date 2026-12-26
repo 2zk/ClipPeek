@@ -22,8 +22,8 @@ public enum FolderPeekLogic {
 
     /// フォルダの並び。設定で決めたタブの順にし、パネルで隠しているフォルダも含める（常時表示だけで見るフォルダがありうるため）
     public static func ordered(_ folders: [RegisteredFolder], tabOrder: [String]) -> [RegisteredFolder] {
-        func key(_ f: RegisteredFolder) -> String { "folder:" + f.id.uuidString }
-        return TabLayout.ordered(available: folders.map(key), order: tabOrder).compactMap { k in folders.first { key($0) == k } }
+        TabLayout.ordered(available: folders.map { TabLayout.folderKey($0.id) }, order: tabOrder)
+            .compactMap { key in folders.first { $0.id == TabLayout.folderID(key) } }
     }
 
     /// ⌃Tab で移る先。端まで来たら反対の端へ回る。ほかにフォルダがなければ nil

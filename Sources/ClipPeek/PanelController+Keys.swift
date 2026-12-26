@@ -30,7 +30,7 @@ extension PanelController {
 
         // 複数のファイルを選んで Quick Look を開いているときの ←→ は、選択はそのままで Quick Look の中を順に見る（Finder と同じ。SPEC 6.4）
         if quickLookVisible, mods.isEmpty, quickLook.urls.count > 1, code == kVK_LeftArrow || code == kVK_RightArrow {
-            stepQuickLook(code == kVK_RightArrow ? 1 : -1)
+            QuickLookOwnership.step(code == kVK_RightArrow ? 1 : -1, count: quickLook.urls.count)
             return true
         }
 

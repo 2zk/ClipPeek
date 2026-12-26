@@ -7,9 +7,7 @@ extension PanelController {
     // MARK: - Quick Look（SPEC 6.4）
 
     /// パネルが出した Quick Look が見えているか（小窓が出したものは含めない）
-    var quickLookVisible: Bool {
-        QuickLookOwnership.owner === self && QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible
-    }
+    var quickLookVisible: Bool { QuickLookOwnership.isVisible(for: self) }
 
     /// Quick Look を見せているか、見せる用意をしている
     var quickLookWanted: Bool { quickLookVisible || (quickLookContents != nil && !quickLookPresented) }
@@ -83,7 +81,7 @@ extension PanelController {
             guard urls != quickLook.urls else { return }
             quickLook.urls = urls
             ql.reloadData()
-            applyQuickLookFrameColor(ql)
+            QuickLookOwnership.applyFrameColor(ql)
             return
         }
         quickLook.urls = urls
@@ -106,7 +104,7 @@ extension PanelController {
         ql.reloadData()
         keepKeyInPanel()
         // Quick Look は中身を読み込むときに見た目を決め直すので、色は読み込んだ後に付ける（FloatPeek と同じ順）
-        applyQuickLookFrameColor(ql)
+        QuickLookOwnership.applyFrameColor(ql)
         watchQuickLookFrame(ql)
         keepQuickLookBesidePanel()
         // 開く動きの後に Quick Look が大きさを決め直すことがあるので、少し後にも確かめる
@@ -199,40 +197,8 @@ extension PanelController {
         quickLookFrameObservers = []
     }
 
-    /// Quick Look の窓がパネルに重なっていたら、画面の空いている側（左右、足りなければ上下）へずらす。
-    /// 入りきらないときは、縦横の比を保ったまま縮める。どこにも置けないときはそのままにする
     func keepQuickLookBesidePanel() {
-        guard quickLookVisible, let ql = QLPreviewPanel.shared(), ql.styleMask.contains(.fullScreen) == false else { return }
-        let panel = window.frame
-        guard ql.frame.intersects(panel), let screen = window.screen ?? NSScreen.main else { return }
-        guard let frame = QuickLookPlacement.frame(for: ql.frame.size, beside: panel, in: screen.visibleFrame) else { return }
-        guard frame != ql.frame else { return }
-        ql.setFrame(frame, display: true, animate: false)
-    }
-
-    /// 枠の色（SPEC 6.4）。FloatPeek と同じく、窓の背景に色を付けてタイトルバーを透かし、画像の周りを色の枠にする。
-    /// Quick Look の窓はアプリで 1 つを使い回すので、初めて色を付ける前の見た目を覚えておき、色を付けないときはそれに戻す。
-    /// 一度も色を付けていなければ触らない
-    func applyQuickLookFrameColor(_ ql: QLPreviewPanel) {
-        let s = model.settings
-        if s.quickLookFrameColored {
-            if quickLookOriginalLook == nil {
-                quickLookOriginalLook = (ql.titlebarAppearsTransparent, ql.backgroundColor)
-            }
-            ql.titlebarAppearsTransparent = true
-            ql.backgroundColor = NSColor(rgba: s.quickLookFrameColor)
-        } else if let original = quickLookOriginalLook {
-            ql.titlebarAppearsTransparent = original.titlebarTransparent
-            ql.backgroundColor = original.background
-        }
-    }
-
-    /// Quick Look に出している複数のファイルの中で、前後のものを見る（端まで行ったら反対の端へ）
-    func stepQuickLook(_ delta: Int) {
-        let ql = QLPreviewPanel.shared()!
-        let count = quickLook.urls.count
-        guard count > 1 else { return }
-        ql.currentPreviewItemIndex = ((ql.currentPreviewItemIndex + delta) % count + count) % count
+        if quickLookVisible { QuickLookOwnership.keep(beside: window) }
     }
 
     func watchOutsideClicks() {

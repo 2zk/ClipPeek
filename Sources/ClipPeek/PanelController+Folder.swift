@@ -188,49 +188,6 @@ extension PanelController {
         }
     }
 
-    /// 履歴の削除とゴミ箱を、どのタブで行ったかにかかわらず、新しいものから 1 つずつ取り消す（SPEC 5.9）
-    func undoLast() {
-        if FolderService.shared.refusesUndoWhileTrashing() { return }
-        let next = model.undoJournal.popNext { [model] kind in
-            switch kind {
-            case .historyDelete: return model.history.hasUndoableDelete()
-            case .fileTrash: return FolderService.shared.canUndoTrash
-            }
-        }
-        switch next {
-        case .historyDelete?: restoreDeleted()
-        case .fileTrash?: undoTrash()
-        case nil:
-            // 記録の上限を超えて順番がわからなくなったゴミ箱も、残っていれば戻す
-            if FolderService.shared.canUndoTrash { undoTrash() } else { HUD.shared.show(L("取り消せる操作はありません", "Nothing to undo"), duration: 1.5) }
-        }
-    }
-
-    /// 削除した項目を戻し、そのタブに切り替えて選んだ状態で見せる
-    func restoreDeleted() {
-        let result = model.undoDelete()
-        guard let restored = result?.restored, let first = restored.first else {
-            if result?.hadDuplicates == true {
-                // 消した後に同じ内容をまたコピーしていたため、戻さずに今ある項目を残した
-                HUD.shared.show(L("同じ内容がすでに履歴にあるため、戻す項目はありません", "Nothing to restore because the same content is already in the history"), duration: 2)
-            } else {
-                HUD.shared.show(L("戻せる項目はありません", "Nothing to restore"), duration: 1.5)
-            }
-            return
-        }
-        var message = restored.count == 1 ? L("削除した項目を戻しました", "Restored the deleted item") : L("削除した \(restored.count) 件を戻しました", "Restored \(restored.count) deleted items")
-        if let t = HistoryTab.allCases.first(where: { $0.contains(first) }).map(PanelTab.history), t != tab {
-            if PanelTab.all.contains(t) {
-                select(tab: t)
-            } else {
-                message += L("（\(t.hiddenNotice)）", " (\(t.hiddenNotice))")
-            }
-        }
-        selectionOrder = restored.map(\.id.uuidString)
-        reload(selectFirst: false)
-        HUD.shared.show(message, duration: 1.5)
-    }
-
     func undoTrash() {
         let r = FolderService.shared.undoTrash()
         if !r.restored.isEmpty {
@@ -282,44 +239,6 @@ extension PanelController {
                 HUD.shared.show(L("名前を変更できませんでした", "Couldn’t rename the file"))
             }
         }
-    }
-
-    @objc func toggleFixed() {
-        fixed.toggle()
-        fixButton.state = fixed ? .on : .off
-        fixButton.toolTip = fixed ? L("固定をやめる（⌘L）", "Stop keeping the panel open (⌘L)") : L("固定ウィンドウにする（⌘L）", "Keep the panel open as a window (⌘L)")
-        window.becomesKeyOnlyIfNeeded = false
-        window.collectionBehavior = fixed ? [.canJoinAllSpaces, .fullScreenAuxiliary] : [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-        // 固定に切り替えたときのタブ（SPEC 4.3。既定は「そのまま」）
-        if fixed, model.settings.fixedTab == .lastFolder, let key = model.settings.lastFolderTab,
-           let t = PanelTab(key: key), PanelTab.all.contains(t), t != tab {
-            select(tab: t)
-        }
-        noteFixedActivity()
-        updateFooter()
-    }
-
-    /// 固定中に操作したことを覚える。設定の秒数だけ操作がなければ隠す（SPEC 4.3。既定はオフ）
-    func noteFixedActivity() {
-        autoHideWork?.cancel()
-        let seconds = model.settings.fixedAutoHideSeconds
-        guard fixed, seconds > 0 else { return }
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, self.fixed else { return }
-            // 保存パネルなどを出すために一時的に隠している間は、戻ってから数え直す
-            guard self.window.isVisible else {
-                if NSApp.modalWindow != nil { self.noteFixedActivity() }
-                return
-            }
-            // ポインタが乗っている間、シートやメニュー、ドラッグの最中は隠さない
-            if NSMouseInRect(NSEvent.mouseLocation, self.window.frame, false) || self.window.attachedSheet != nil
-                || NSEvent.pressedMouseButtons != 0 || NSApp.modalWindow != nil {
-                return self.noteFixedActivity()
-            }
-            self.hideWhileFixed()
-        }
-        autoHideWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + TimeInterval(seconds), execute: work)
     }
 
     /// ⌘Y / Space。画像とファイル（フォルダタブと履歴）は Quick Look、文字やスニペットはパネルの中の大きなプレビュー（SPEC 5.3）

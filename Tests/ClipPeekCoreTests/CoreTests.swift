@@ -1293,9 +1293,27 @@ final class PanelLogicTests: XCTestCase {
         XCTAssertEqual(j.entries.count, UndoJournal.limit)
     }
 
+    func testPlainTextSwap() {
+        XCTAssertTrue(PlainTextSwap.applies(alwaysPlain: true, kinds: [.text]))
+        XCTAssertFalse(PlainTextSwap.applies(alwaysPlain: false, kinds: [.text]))
+        // まとめて貼るときと、テキスト以外では入れ替えない
+        XCTAssertFalse(PlainTextSwap.applies(alwaysPlain: true, kinds: [.text, .text]))
+        XCTAssertFalse(PlainTextSwap.applies(alwaysPlain: true, kinds: [.image]))
+        XCTAssertFalse(PlainTextSwap.applies(alwaysPlain: true, kinds: []))
+    }
+
+    func testFolderTabKey() {
+        let id = UUID()
+        // 設定に保存している形
+        XCTAssertEqual(TabLayout.folderKey(id), "folder:" + id.uuidString)
+        XCTAssertEqual(TabLayout.folderID(TabLayout.folderKey(id)), id)
+        XCTAssertNil(TabLayout.folderID("text"))
+        XCTAssertNil(TabLayout.folderID("folder:x"))
+    }
+
     func testClickInMultipleSelectionNarrows() {
-        func narrowed(_ pressed: Int?, _ released: Int?, _ selection: Set<Int>, modifiers: Bool = false, dragged: Bool = false) -> Int? {
-            GridClick.narrowed(pressed: pressed, released: released, selectionAtPress: selection, hasModifiers: modifiers, dragged: dragged)
+        func narrowed(_ pressed: Int?, _ released: Int?, _ selection: Set<Int>, modifiers: Bool = false) -> Int? {
+            GridClick.narrowed(pressed: pressed, released: released, selectionAtPress: selection, hasModifiers: modifiers)
         }
         XCTAssertEqual(narrowed(1, 1, [0, 1, 2]), 1)
         // 1 つだけの選択と、選んでいない項目のクリックは、macOS の一覧に任せる
@@ -1305,9 +1323,8 @@ final class PanelLogicTests: XCTestCase {
         XCTAssertNil(narrowed(nil, 2, []))
         XCTAssertNil(narrowed(nil, 2, [1, 2]))
         XCTAssertNil(narrowed(0, 2, [0, 1, 2]))
-        // ⌘・⇧クリックと、ファイルのドラッグ
+        // ⌘・⇧クリック
         XCTAssertNil(narrowed(1, 1, [0, 1], modifiers: true))
-        XCTAssertNil(narrowed(1, 1, [0, 1], dragged: true))
     }
 
     func testUndoJournalRemovesNewestOfKind() {

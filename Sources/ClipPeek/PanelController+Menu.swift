@@ -66,7 +66,7 @@ extension PanelController {
         case .panel, .unavailable: false
         }
         // 入れ替えがオンのときは、Return が書式なし、「書式なしで貼る」のキーが書式付きになる（SPEC 5.7）
-        let swapped = plainKeySwapped && items.count == 1 && items[0].kind == .text
+        let swapped = plainKeySwapped(for: items)
         add(swapped ? L("プレーンテキストで貼り付け", "Paste as Plain Text") : L("貼り付け", "Paste"), .return()) { [weak self] in self?.activate(.normal) }
         if items.contains(where: { $0.kind == .text }) {
             add(swapped ? L("書式付きで貼り付け", "Paste with Formatting") : L("プレーンテキストで貼り付け", "Paste as Plain Text"), returnKey(for: .plain)) { [weak self] in self?.activate(.plain) }

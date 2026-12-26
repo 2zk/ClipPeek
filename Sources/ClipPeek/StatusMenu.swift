@@ -134,7 +134,7 @@ final class StatusMenu: NSObject {
     }
 
     /// ウィンドウ・画面全体・数秒後・前回の範囲（SPEC 8.1）。メニューを閉じてから撮る
-    static func screenshotMenu(forPanel: Bool = false) -> NSMenu {
+    static func screenshotMenu(forPanel: Bool) -> NSMenu {
         let m = NSMenu()
         let later = { (action: @escaping @MainActor () -> Void) in afterMenuCloses(forPanel: forPanel, action) }
         m.addItem(ClosureMenuItem(title: L("ウィンドウ", "Window"), shortcut: .screenshotWindow, handler: later { ScreenshotController.shared.startWindow() }))

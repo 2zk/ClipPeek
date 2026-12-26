@@ -58,7 +58,7 @@ extension PanelController {
         } else {
             // ファイルの項目は、設定にかかわらずパスを貼る（SPEC 5.7）
             let isFile = selectedItems.first?.kind == .file
-            let plain = isFile ? L("パス", "Path") : plainKeySwapped ? L("書式付き", "Rich Text") : L("書式なし", "Plain Text")
+            let plain = isFile ? L("パス", "Path") : plainKeySwapped(for: selectedItems) ? L("書式付き", "Rich Text") : L("書式なし", "Plain Text")
             hints = [
                 paste,
                 KeyHint(searching ? "⇧⌘Delete" : "⌘Delete", L("削除", "Delete")),

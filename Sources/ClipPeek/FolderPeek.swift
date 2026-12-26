@@ -420,9 +420,8 @@ final class FolderPeekController: NSObject {
         case (kVK_LeftArrow, []), (kVK_RightArrow, []):
             let delta = Int(e.keyCode) == kVK_RightArrow ? 1 : -1
             // 複数を選んで開いているときは、選択はそのままで Quick Look の中を順に見る（パネルと同じ。SPEC 6.4）
-            if quickLookVisible, quickLook.urls.count > 1, let ql = QLPreviewPanel.shared() {
-                let count = quickLook.urls.count
-                ql.currentPreviewItemIndex = (ql.currentPreviewItemIndex + delta + count) % count
+            if quickLookVisible, quickLook.urls.count > 1 {
+                QuickLookOwnership.step(delta, count: quickLook.urls.count)
             } else {
                 move(delta)
             }
@@ -457,8 +456,7 @@ final class FolderPeekController: NSObject {
 
     /// ダブルクリック。画像は注釈エディタ、それ以外は既定のアプリで開く（パネルの設定 folderImageDoubleClick にはよらない）
     private func open(_ url: URL) {
-        let isImage = FileRef.imageExtensions.contains(url.pathExtension.lowercased())
-        if isImage { edit(url) } else { NSWorkspace.shared.open(url) }
+        if FileRef.isImage(path: url.path) { edit(url) } else { NSWorkspace.shared.open(url) }
     }
 
     private func edit(_ url: URL) {
@@ -476,7 +474,7 @@ final class FolderPeekController: NSObject {
     /// 確認は小窓の中に出す。別の窓（NSAlert）にすると、ボタンを押したときに ClipPeek が手前のアプリになり、
     /// キーと Quick Look も小窓から離れてしまう
     private func trash(_ urls: [URL], alwaysConfirm: Bool = false) {
-        // 一覧が更新される前にもう一度押しても、同じファイルを 2 回送らない
+        // 入れている途中のファイルは、確かめる画面も出さない
         guard !urls.isEmpty, confirmView == nil, FolderService.shared.trashing.isDisjoint(with: urls) else { return }
         guard alwaysConfirm || model.settings.confirmTrash else { moveToTrash(urls); return }
         let view = PeekConfirmView(message: FolderService.trashQuestion(urls), offersSuppression: !alwaysConfirm)
@@ -529,8 +527,7 @@ final class FolderPeekController: NSObject {
             HUD.shared.show(L("戻せるファイルはありません", "No files to put back"), duration: 1.5)
             return
         }
-        model.undoJournal.removeNewest(.fileTrash)
-        let r = service.undoTrash()
+        let r = service.undoNewestTrash()
         if !r.restored.isEmpty, window.isVisible { pendingSelection = .paths(Set(r.restored.map(\.path))) }
         r.showMessage()
         reload()
@@ -568,18 +565,15 @@ final class FolderPeekController: NSObject {
     // MARK: - Quick Look
 
     /// 小窓が出した Quick Look が見えているか（パネルが出したものは含めない）
-    private var quickLookVisible: Bool {
-        QuickLookOwnership.owner === self && QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible
-    }
+    private var quickLookVisible: Bool { QuickLookOwnership.isVisible(for: self) }
 
     private func showQuickLook() {
         let urls = selectedURLs
         guard !urls.isEmpty, window.isVisible, let ql = QLPreviewPanel.shared() else { return }
         quickLook.urls = urls
-        let color = PanelController.shared.applyQuickLookFrameColor
         if quickLookVisible {
             ql.reloadData()
-            color(ql)
+            QuickLookOwnership.applyFrameColor(ql)
             return
         }
         quickLook.onKey = { [weak self] in self?.handleKey($0) ?? false }
@@ -603,18 +597,15 @@ final class FolderPeekController: NSObject {
         ql.reloadData()
         watchQuickLook(ql)
         takeKeyBack()
-        color(ql)
-        placeQuickLook(ql)
+        QuickLookOwnership.applyFrameColor(ql)
+        placeQuickLook()
         // 開く動きの後に Quick Look が大きさを決め直すことがある
-        DispatchQueue.main.async { [weak self] in self?.placeQuickLook(ql) }
+        DispatchQueue.main.async { [weak self] in self?.placeQuickLook() }
     }
 
     /// 小窓に重ならない所へずらす
-    private func placeQuickLook(_ ql: QLPreviewPanel) {
-        guard quickLookVisible, !ql.styleMask.contains(.fullScreen), ql.frame.intersects(window.frame), let screen = window.screen,
-              let frame = QuickLookPlacement.frame(for: ql.frame.size, beside: window.frame, in: screen.visibleFrame),
-              frame != ql.frame else { return }
-        ql.setFrame(frame, display: true, animate: false)
+    private func placeQuickLook() {
+        if quickLookVisible { QuickLookOwnership.keep(beside: window) }
     }
 
     private func watchQuickLook(_ ql: QLPreviewPanel) {
@@ -627,9 +618,9 @@ final class FolderPeekController: NSObject {
         for name in [NSWindow.didResizeNotification, NSWindow.didMoveNotification] {
             quickLookObservers.append(center.observeOnMain(name, object: ql) { [weak self] _ in
                 guard !ql.inLiveResize, NSEvent.pressedMouseButtons == 0 else { return }
-                self?.placeQuickLook(ql)
+                self?.placeQuickLook()
             })
-            quickLookObservers.append(center.observeOnMain(name, object: window) { [weak self] _ in self?.placeQuickLook(ql) })
+            quickLookObservers.append(center.observeOnMain(name, object: window) { [weak self] _ in self?.placeQuickLook() })
         }
         outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
             let location = NSEvent.mouseLocation

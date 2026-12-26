@@ -17,7 +17,7 @@ final class PanelController: NSObject {
     let modeLabel = NSTextField(labelWithString: "")
     let table = NSTableView()
     let tableScroll = NSScrollView()
-    /// フォルダタブのグリッド表示。選択の元は table（見えないまま残す）
+    /// フォルダタブと画像タブのグリッド表示。選択の元は table（見えないまま残す）
     let grid = GridCollectionView()
     let gridScroll = NSScrollView()
     let gridLayout = NSCollectionViewFlowLayout()
@@ -69,10 +69,14 @@ final class PanelController: NSObject {
     var searchEditSerials: [Int] = []
     /// ⌘Z を検索欄に渡した直後（その変化は入力ではなく取り消しとして数える）
     var undoingSearch = false
-    /// 固定したまま一時的に隠している（撮影の間、操作しないので自動で隠したとき）。次に開くときは、位置もタブもそのままで前に出す
-    var hiddenWhileFixed = false
-    /// 撮影のために隠した（撮影を終えたら戻す）
-    var hiddenForCapture = false
+    /// 固定したまま一時的に隠している理由。隠していなければ nil。次に開くときは、位置もタブもそのままで前に出す
+    enum FixedHiding {
+        /// ⌘W で隠したか、操作しないので自動で隠した
+        case idle
+        /// 撮影のため（撮影を終えたら戻す）
+        case capture
+    }
+    var fixedHiding: FixedHiding?
     /// エディタへ入れるためのパネル（SPEC 4.6）
     var insertMode = false
     var largePreview = false
@@ -101,8 +105,6 @@ final class PanelController: NSObject {
     var quickLookKeyMonitor: Any?
     /// Quick Look の窓の大きさや位置が変わったときに、パネルと重ならないよう動かす
     var quickLookFrameObservers: [NSObjectProtocol] = []
-    /// 枠の色を付ける前の Quick Look の見た目。色を付けない設定のときに戻す（Quick Look の窓はアプリで 1 つを使い回す）
-    var quickLookOriginalLook: (titlebarTransparent: Bool, background: NSColor)?
     /// プレビューを作り直した回数。書式の取り込み中に次の選択が来たとき、古いほうで上書きしないため
     var previewGeneration = 0
     var attributedCache: (id: UUID, value: NSAttributedString?)?
@@ -149,7 +151,7 @@ final class PanelController: NSObject {
 
     /// 設定でフォルダやタブを足す・外す・並べ替える・隠す・名前を変えると、表示中のタブにも反映する
     @objc func settingsChanged() {
-        if quickLookVisible { applyQuickLookFrameColor(QLPreviewPanel.shared()) }
+        QuickLookOwnership.settingsChanged()
         let folders = model.settings.folders
         let tabs = PanelTab.all.map { $0.key + "\u{1}" + $0.title }
         let thumbSize = model.settings.folderThumbnailSize
@@ -479,9 +481,8 @@ final class PanelController: NSObject {
 
     /// パネルを開く。tab が nil のときは設定に従う（前回のタブ / 常にテキスト）。
     func show(tab requested: PanelTab? = nil, insertMode: Bool = false, snippetFolder: UUID? = nil) {
-        if fixed, window.isVisible || hiddenWhileFixed {
-            hiddenWhileFixed = false
-            hiddenForCapture = false
+        if fixed, window.isVisible || fixedHiding != nil {
+            fixedHiding = nil
             // 固定中は、新しいパネルを開かず、固定ウィンドウを前に出して検索欄にフォーカスを移す
             if let requested {
                 if PanelTab.all.contains(requested) {
@@ -537,40 +538,8 @@ final class PanelController: NSObject {
         updateFooter()
     }
 
-    /// 撮影の前に閉じる（固定中でも、写り込まないように一度隠す）
-    func closeForCapture() {
-        if fixed {
-            hideWhileFixed()
-            hiddenForCapture = hiddenWhileFixed
-        } else {
-            close()
-        }
-    }
-
-    /// 固定のまま一時的に隠す（Quick Look は閉じ、位置を覚える）
-    func hideWhileFixed() {
-        guard window.isVisible else { return }
-        closeQuickLook()
-        saveFrame()
-        hiddenWhileFixed = true
-        footer.hidePopover()
-        window.orderOut(nil)
-    }
-
-    /// 撮影を終えたら、撮影のために隠した固定パネルを戻す
-    @objc func captureSessionEnded() {
-        guard fixed, hiddenWhileFixed, !window.isVisible else { return }
-        // 自動で隠したときは戻さない（撮影のために隠したときだけ）
-        guard hiddenForCapture else { return }
-        hiddenForCapture = false
-        hiddenWhileFixed = false
-        window.orderFrontRegardless()
-        noteFixedActivity()
-    }
-
     func close() {
-        hiddenWhileFixed = false
-        hiddenForCapture = false
+        fixedHiding = nil
         guard window.isVisible else { return }
         closeQuickLook()
         saveFrame()

@@ -14,7 +14,7 @@ nonisolated struct FolderEntry: Equatable {
     var name: String { url.lastPathComponent }
     /// 検索に使う名前（サブフォルダ名でも見つかるように）
     var searchName: String { subfolder.map { "\($0)/\(name)" } ?? name }
-    var isImage: Bool { FileRef.imageExtensions.contains(url.pathExtension.lowercased()) }
+    var isImage: Bool { FileRef.isImage(path: url.path) }
     /// サムネイルを出せる種類（画像に加えて PDF・SVG）
     var hasThumbnail: Bool { isImage || ["pdf", "svg"].contains(url.pathExtension.lowercased()) }
     /// 大きさ（「12 KB」など）
@@ -330,7 +330,10 @@ final class FolderService {
         return true
     }
 
+    /// ゴミ箱に入れる。同じファイルを入れている途中なら、何もしない
+    /// （一覧が更新される前にもう一度押されると、もうないファイルを送って「入れられない」と知らせてしまうため）
     func trash(_ urls: [URL], completion: @escaping @MainActor (Bool) -> Void) {
+        guard trashing.isDisjoint(with: urls) else { return }
         trashing.formUnion(urls)
         NSWorkspace.shared.recycle(urls) { [weak self] moved, error in
             DispatchQueue.main.async { [weak self] in
@@ -420,6 +423,13 @@ final class FolderService {
     }
 
     var canUndoTrash: Bool { !trashed.isEmpty }
+
+    /// ゴミ箱に入れた分だけを 1 回戻す（フォルダ常時表示）。履歴の削除には触れない。
+    /// 取り消しの順番の記録からも外す。パネルの undoLast は、自分で記録から取り出してから undoTrash を呼ぶ
+    func undoNewestTrash() -> UndoResult {
+        AppModel.shared.undoJournal.removeNewest(.fileTrash)
+        return undoTrash()
+    }
 
     // MARK: - 既定のフォルダ
 

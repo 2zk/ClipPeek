@@ -65,7 +65,7 @@ final class PasteService {
         }
         var mode = mode
         // 「常に書式なしで貼る」は Return と ⇧Return を入れ替える（テキスト項目だけ）
-        if model.settings.alwaysPlainText, item.kind == .text {
+        if PlainTextSwap.applies(alwaysPlain: model.settings.alwaysPlainText, kinds: [item.kind]) {
             mode = mode == .normal ? .plain : (mode == .plain ? .normal : mode)
         }
         let converted = mode != .normal && !(item.kind == .text && !item.hasRichText && mode == .plain)

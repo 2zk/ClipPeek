@@ -20,6 +20,14 @@ public enum ReturnAction: String, Codable, CaseIterable, Sendable {
     case none = "割り当てない"
 }
 
+/// 「常に書式なしで貼る」で、Return と「書式なしで貼る」のキーを入れ替えるか
+public enum PlainTextSwap {
+    /// 入れ替えるのは、テキストを 1 件だけ貼るとき。まとめて貼るときは、もともと書式なしでつなぐ
+    public static func applies(alwaysPlain: Bool, kinds: [ClipKind]) -> Bool {
+        alwaysPlain && kinds == [.text]
+    }
+}
+
 // MARK: - 順番に貼る（SPEC 5.7）
 
 /// 順番に貼るときの進み具合。next は次に貼る位置

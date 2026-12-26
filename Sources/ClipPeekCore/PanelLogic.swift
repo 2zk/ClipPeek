@@ -5,6 +5,14 @@ public enum TabLayout {
     /// 標準のタブのキー。既定の並び（テキスト、スニペット、画像、ファイル）の順。フォルダタブは "folder:<UUID>"
     public static let builtinKeys = ["text", "snippets", "image", "file"]
 
+    private static let folderPrefix = "folder:"
+    /// フォルダタブのキー（設定に保存する形なので、変えない）
+    public static func folderKey(_ id: UUID) -> String { folderPrefix + id.uuidString }
+    /// フォルダタブのキーから、フォルダの id を取り出す。フォルダタブのキーでなければ nil
+    public static func folderID(_ key: String) -> UUID? {
+        key.hasPrefix(folderPrefix) ? UUID(uuidString: String(key.dropFirst(folderPrefix.count))) : nil
+    }
+
     /// 設定画面に出す並び（非表示のタブも含む）。
     /// 設定で決めた順を先に、まだ順を決めていないタブ（新しく登録したフォルダなど）を後ろに足す。
     public static func ordered(available: [String], order: [String]) -> [String] {

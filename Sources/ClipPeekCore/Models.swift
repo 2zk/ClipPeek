@@ -45,8 +45,12 @@ public struct FileRef: Codable, Hashable, Sendable {
         "jpg", "jpeg", "png", "gif", "heic", "webp", "tif", "tiff", "bmp",
     ]
 
-    public var isImageFile: Bool {
-        FileRef.imageExtensions.contains((originalPath as NSString).pathExtension.lowercased())
+    public var isImageFile: Bool { FileRef.isImage(path: originalPath) }
+
+    /// 名前の拡張子から見て、画像のファイルか。ディスクには触れない
+    /// （URL(fileURLWithPath:) はフォルダかどうかを確かめに行くので、つながらないディスクで待たないよう文字のまま調べる）
+    public static func isImage(path: String) -> Bool {
+        imageExtensions.contains((path as NSString).pathExtension.lowercased())
     }
 }
 

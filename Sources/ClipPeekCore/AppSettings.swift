@@ -301,8 +301,8 @@ public enum GridClick {
     ///   - pressed: 押した項目。空いた所なら nil
     ///   - released: 離した項目
     ///   - selectionAtPress: 押す前に選ばれていた項目
-    public static func narrowed(pressed: Int?, released: Int?, selectionAtPress: Set<Int>, hasModifiers: Bool, dragged: Bool) -> Int? {
-        guard !hasModifiers, !dragged, let pressed, pressed == released,
+    public static func narrowed(pressed: Int?, released: Int?, selectionAtPress: Set<Int>, hasModifiers: Bool) -> Int? {
+        guard !hasModifiers, let pressed, pressed == released,
               selectionAtPress.count > 1, selectionAtPress.contains(pressed) else { return nil }
         return pressed
     }
