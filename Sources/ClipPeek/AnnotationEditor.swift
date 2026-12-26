@@ -347,7 +347,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         canvas.select(nil)
         canvas.baseChanged()
         syncControls()
-        statusLabel.stringValue = ""
+        setStatus("")
         if !window.isVisible { position() }
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(canvas)
@@ -378,7 +378,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         if record { history.record(doc) }
         doc = d
         escArmed = false
-        statusLabel.stringValue = ""
+        setStatus("")
         canvas.needsDisplay = true
     }
 
@@ -534,13 +534,19 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         }
         if isDirty, !escArmed {
             escArmed = true
-            statusLabel.stringValue = L("保存もコピーもしていない編集があります。もう一度 Esc で破棄して閉じます", "You have edits that haven't been saved or copied. Press Esc again to discard them and close.")
+            setStatus(L("保存もコピーもしていない編集があります。もう一度 Esc で破棄して閉じます", "You have edits that haven't been saved or copied. Press Esc again to discard them and close."))
             NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [
                 .announcement: statusLabel.stringValue, .priority: NSAccessibilityPriorityLevel.high.rawValue,
             ])
             return
         }
         close()
+    }
+
+    /// 知らせを出す。小さい画像を開いた幅の狭い窓でも読めるよう、出している間は道具の案内を隠す
+    private func setStatus(_ message: String) {
+        statusLabel.stringValue = message
+        hintLabel.isHidden = !message.isEmpty
     }
 
     private func confirmDiscard() -> Bool {
@@ -611,6 +617,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         }
         saveState.didExport(doc)
         escArmed = false
+        setStatus("")
         lastOutput = (png, out)
         return (png, out)
     }
@@ -630,6 +637,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         }
         saveState.didDeliverUntouched(doc)
         escArmed = false
+        setStatus("")
         return (baseData, baseImage)
     }
 
