@@ -119,12 +119,18 @@ extension PanelController {
         return NSMouseInRect(NSEvent.mouseLocation, QLPreviewPanel.shared().frame, false)
     }
 
+    /// パネルに確認の画面を付けている
+    private var showsSheet: Bool { suppressClose || window.attachedSheet != nil }
+
     /// Quick Look の窓がキーを取ったら、パネルに取り返す（Quick Look の閉じるボタンなどを押した後も、パネルのキーが効くように）
     func keepKeyInPanel() {
         guard window.isVisible, !window.isKeyWindow else { return }
-        // ClipPeek のほかの窓（⌘E で開いた注釈エディタなど）に移ったときは、キーを取り返さず、その窓を隠さないよう Quick Look を閉じる
+        // パネルに付けた確認の画面（ゴミ箱に入れるときなど）には、キーを渡しておく
+        guard !showsSheet else { return }
+        // ClipPeek のほかの窓（⌘E で開いた注釈エディタなど）に移ったときは、キーを取り返さず、その窓を隠さないよう Quick Look を閉じる。
+        // 固定していなければ、ほかの窓に移ったときと同じくパネルも閉じる
         if let key = NSApp.keyWindow, !(key is QLPreviewPanel) {
-            closeQuickLook()
+            if fixed { closeQuickLook() } else { close() }
             return
         }
         window.makeKey()
@@ -249,7 +255,8 @@ extension PanelController {
     /// Quick Look が閉じた。自分の閉じるボタンや検索中の Space で閉じたときも、キー入力をパネルに戻す
     func quickLookEnded(session: Int) {
         // ClipPeek のほかの窓（注釈エディタなど）に移ったときは、窓が残っていても中身を差し替えられないので閉じる
-        if session == quickLookSession { closeQuickLook() }
+        // （パネルに確認の画面を付けている間は、答えた後に見続けられるよう閉じない）
+        if session == quickLookSession, !(quickLookVisible && showsSheet) { closeQuickLook() }
         DispatchQueue.main.async { [weak self] in self?.keepKeyInPanel() }
     }
 

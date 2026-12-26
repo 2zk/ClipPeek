@@ -897,14 +897,16 @@ struct StatusBadge: View {
 private struct LimitField: View {
     @Binding var value: Int?
     @State private var text = ""
+    /// 最後に設定と合わせた文字。text と同じなら、利用者は何も打っていない
+    @State private var synced = ""
     @FocusState private var focused: Bool
 
     var body: some View {
         TextField("", text: $text, prompt: Text(L("無制限", "Unlimited"))).labelsHidden()
             .focused($focused)
-            .onAppear { text = LimitFormat.text(value) }
-            // 設定の読み込みなど、ほかから変わったとき
-            .onChange(of: value) { _, new in if !focused { text = LimitFormat.text(new) } }
+            .onAppear { sync(value) }
+            // 設定の読み込みなど、ほかから変わったとき。打っている途中の文字は消さない
+            .onChange(of: value) { _, new in if text == synced { sync(new) } }
             .onChange(of: focused) { _, now in if !now { commit() } }
             .onSubmit(commit)
             .onDisappear(perform: commit)
@@ -912,13 +914,21 @@ private struct LimitField: View {
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { n in
                 if n.object is SettingsWindow { commit() }
             }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in commit() }
+    }
+
+    private func sync(_ value: Int?) {
+        text = LimitFormat.text(value)
+        synced = text
     }
 
     /// 打った値を反映する。読めなければ元の値に戻す
     private func commit() {
+        // 打っていない欄は書かない（隠れたペインの古い文字で、読み込んだ設定などを上書きしないように）
+        guard text != synced else { return }
         let new = LimitFormat.value(from: text, current: value)
         if new != value { value = new }
         // 大きすぎる数は設定の側で範囲に収まるので、入れた後の値を見せる
-        text = LimitFormat.text(value)
+        sync(value)
     }
 }
