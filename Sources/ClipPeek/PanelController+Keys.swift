@@ -61,7 +61,8 @@ extension PanelController {
             perform(insertMode ? .plain : model.settings.optionReturn); return true
         case (kVK_Return, [.control]), (kVK_ANSI_KeypadEnter, [.control]): showContextMenuForSelection(); return true
         case (kVK_Escape, []):
-            if quickLookVisible {
+            // 見せる用意をしている途中なら、それをやめる
+            if quickLookWanted {
                 closeQuickLook()
             } else if !searchEmpty {
                 searchField.stringValue = ""

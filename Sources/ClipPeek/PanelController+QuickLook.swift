@@ -37,8 +37,13 @@ extension PanelController {
         case .checking:
             // 分かったら一覧が読み直され、refreshQuickLook からもう一度ここに来る
             contents = []
+            if !quickLookVisible, quickLookWaitingRows == nil {
+                quickLookWaitingRows = selectedRows.map(\.id)
+                HUD.shared.show(L("ファイルを確かめています…", "Checking the file…"))
+            }
         case .ready(let c):
             contents = c
+            quickLookWaitingRows = nil
         }
         guard contents != quickLookContents else { return }
         quickLookContents = contents
@@ -117,6 +122,11 @@ extension PanelController {
     /// Quick Look の窓がキーを取ったら、パネルに取り返す（Quick Look の閉じるボタンなどを押した後も、パネルのキーが効くように）
     func keepKeyInPanel() {
         guard window.isVisible, !window.isKeyWindow else { return }
+        // ClipPeek のほかの窓（⌘E で開いた注釈エディタなど）に移ったときは、キーを取り返さず、その窓を隠さないよう Quick Look を閉じる
+        if let key = NSApp.keyWindow, !(key is QLPreviewPanel) {
+            closeQuickLook()
+            return
+        }
         window.makeKey()
     }
 
@@ -220,8 +230,11 @@ extension PanelController {
     func watchOutsideClicks() {
         guard outsideClickMonitor == nil else { return }
         outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
+            let location = NSEvent.mouseLocation
             DispatchQueue.main.async {
                 guard let self, self.quickLookVisible, !self.suppressClose else { return }
+                // Quick Look の中身は macOS の別のプロセスが描くので、その中のクリックもここに届く。閉じずに、キーだけパネルに戻す
+                if NSMouseInRect(location, QLPreviewPanel.shared().frame, false) { self.keepKeyInPanel(); return }
                 // ほかのアプリに移った。固定中は Quick Look だけ閉じる
                 if self.fixed { self.closeQuickLook() } else { self.close() }
             }
@@ -235,7 +248,8 @@ extension PanelController {
 
     /// Quick Look が閉じた。自分の閉じるボタンや検索中の Space で閉じたときも、キー入力をパネルに戻す
     func quickLookEnded(session: Int) {
-        if session == quickLookSession { endQuickLookSession() }
+        // ClipPeek のほかの窓（注釈エディタなど）に移ったときは、窓が残っていても中身を差し替えられないので閉じる
+        if session == quickLookSession { closeQuickLook() }
         DispatchQueue.main.async { [weak self] in self?.keepKeyInPanel() }
     }
 
@@ -243,6 +257,7 @@ extension PanelController {
     private func endQuickLookSession() {
         quickLookSession += 1
         quickLookContents = nil
+        quickLookWaitingRows = nil
         quickLookPresented = false
         stopWatchingOutsideClicks()
         stopWatchingQuickLookKeys()
@@ -253,7 +268,11 @@ extension PanelController {
 
     /// 選び直したときに Quick Look の中身を合わせる（文字など、Quick Look で見せないものを選んだら閉じる）
     func refreshQuickLook() {
+        // 閉じた知らせが来ないまま閉じていたら、写しを残さないよう片付ける
+        if quickLookPresented, !quickLookVisible { endQuickLookSession() }
         guard quickLookWanted else { return }
+        // 確かめている間に選び直したら、後で突然開かないよう、待つのをやめる
+        if let waiting = quickLookWaitingRows, waiting != selectedRows.map(\.id) { closeQuickLook(); return }
         showQuickLook()
     }
 

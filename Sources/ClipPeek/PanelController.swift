@@ -86,6 +86,8 @@ final class PanelController: NSObject {
     let quickLook = QuickLookSource()
     /// Quick Look に見せているもの、または用意しているもの。見せていなければ nil、確かめている途中は空
     var quickLookContents: [QuickLookContent]?
+    /// ファイルがあるかを確かめ終えるのを待っている行（選び直したら待つのをやめるため）。待っていなければ nil
+    var quickLookWaitingRows: [String]?
     /// quickLookContents を見せるために、Quick Look の窓を出した
     var quickLookPresented = false
     /// Quick Look を開いた回数。閉じた知らせが遅れて届いたとき、次に開いたものを片付けないため
