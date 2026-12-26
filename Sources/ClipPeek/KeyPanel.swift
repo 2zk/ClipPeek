@@ -39,11 +39,12 @@ final class KeyPanel: NSPanel {
     /// ⌃Return は、検索欄の文字入力の部品が「選んだところのメニュー」として先に受け取ってしまう。
     /// パネルの右クリックメニュー（SPEC 5.9）に使うため、先にパネルで受ける
     /// ⌘A も「編集」メニューの「すべてを選択」が先に受け取るので、フォルダタブの全選択（SPEC 6.4）のために先に受ける。
+    /// ⌘W は「ファイル」メニューの「閉じる」が先に受け取り、固定まで外してしまうので、固定したまま隠す（SPEC 4.3）ために先に受ける。
     /// パネルで使わないとき（検索欄に文字があるときなど）は、そのままメニューに渡る
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
         let code = Int(event.keyCode)
-        let takesFirst = (mods == .control && [kVK_Return, kVK_ANSI_KeypadEnter].contains(code)) || (mods == .command && code == kVK_ANSI_A)
+        let takesFirst = (mods == .control && [kVK_Return, kVK_ANSI_KeypadEnter].contains(code)) || (mods == .command && [kVK_ANSI_A, kVK_ANSI_W].contains(code))
         if event.type == .keyDown, takesFirst,
            !isComposingText, let h = keyHandler, h(event) {
             return true

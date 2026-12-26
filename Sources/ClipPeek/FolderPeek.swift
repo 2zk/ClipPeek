@@ -400,6 +400,8 @@ final class FolderPeekController: NSObject {
             switch (Int(e.keyCode), mods) {
             case (kVK_Return, []), (kVK_ANSI_KeypadEnter, []): if !e.isARepeat { confirmView.answer(true) }
             case (kVK_Escape, []): confirmView.answer(false)
+            // 確認もやめて、窓ごと隠す
+            case (kVK_ANSI_W, [.command]): setWanted(false)
             default:
                 // 文字を打ち始めたら、作業中のアプリのつもりで Delete を押したとみる。やめて、キーを返す
                 if mods.isSubset(of: [.shift]), let c = e.characters?.unicodeScalars.first, CharacterSet.alphanumerics.contains(c) {
