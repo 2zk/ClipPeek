@@ -305,8 +305,7 @@ final class SelectionView: NSView {
 
     override func mouseUp(with event: NSEvent) {
         guard start != nil, !windowMode else { return }
-        let px = pixelRect(for: selection)
-        if SelectionGeometry.isUsable(selection), px.width >= 1, px.height >= 1 {
+        if SelectionGeometry.isUsable(selection), SelectionGeometry.isCroppable(pixelRect(for: selection)) {
             if AppModel.shared.settings.screenshot.confirmSelection {
                 // Return を待つ。その間は矢印キーで微調整できる
                 pending = true
@@ -327,8 +326,9 @@ final class SelectionView: NSView {
     }
 
     private func confirm() {
+        // 矢印キーで 1px まで縮めた範囲も撮れるよう、isUsable（ドラッグしたときの下限）は見ない
         let sel = selection
-        guard SelectionGeometry.isUsable(sel) || pixelRect(for: sel).width >= 1 else { return }
+        guard SelectionGeometry.isCroppable(pixelRect(for: sel)) else { return }
         controller?.finish(self, selection: sel)
     }
 

@@ -37,7 +37,7 @@ final class EditorController: NSObject {
     /// 書式付きの見た目の確認（⌘⇧P）
     private let previewScroll = NSScrollView()
     private let previewView = NSTextView()
-    private(set) var previewing = false
+    private var previewing = false
 
     var isVisible: Bool { window.isVisible }
 
@@ -349,15 +349,15 @@ final class EditorController: NSObject {
         setText(model.drafts.current)
         restoreButton.isHidden = true
         noticeLabel.stringValue = model.temporaryMode ? L("一時履歴モード: この下書きはモードを終えると消えます", "Temporary history mode: this draft will be discarded when you leave the mode") : ""
-        updateCounts()
     }
 
     /// 終了の前に、書いている内容を今の下書きに入れる（まとめ書きを待っている分を失わないように）
     func syncDraftForTermination() {
         saveWork?.cancel()
-        if !textView.string.isEmpty { model.drafts.current = textView.string }
+        syncDraftFromView()
     }
 
+    /// 一度も開いていないエディタの空の本文で、保存してある下書きを消さない
     private func syncDraftFromView() {
         if window.isVisible || !textView.string.isEmpty {
             model.drafts.current = textView.string
@@ -552,7 +552,6 @@ final class EditorController: NSObject {
                                   lifetime: TimeInterval(model.settings.draftPastedDays) * 86400)
         model.saveDrafts()
         setText("")
-        updateCounts()
         close()
     }
 

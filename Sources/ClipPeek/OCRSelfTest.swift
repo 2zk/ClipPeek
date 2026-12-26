@@ -8,7 +8,7 @@ import Vision
 enum OCRSelfTest {
     static func run(output: String, input: String?) {
         let cg: CGImage
-        if let input, let data = FileManager.default.contents(atPath: input), let img = TextRecognizer.cgImage(data) {
+        if let input, let data = FileManager.default.contents(atPath: input), let img = ImageCodec.decode(data) {
             cg = img
         } else {
             cg = sample()

@@ -286,9 +286,6 @@ public struct AnnotationHistory: Sendable {
 
     public init() {}
 
-    public var canUndo: Bool { !undoStack.isEmpty }
-    public var canRedo: Bool { !redoStack.isEmpty }
-
     /// 変える前の姿を積む
     public mutating func record(_ doc: AnnotationDocument) {
         undoStack.append(doc)

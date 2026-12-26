@@ -201,7 +201,7 @@ final class ScreenshotController {
         let me = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
         var shots: [Shot] = []
         for screen in NSScreen.screens {
-            guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
+            guard let id = displayID(of: screen),
                   let display = content.displays.first(where: { $0.displayID == id }) else { continue }
             let filter = SCContentFilter(display: display, excludingApplications: me, exceptingWindows: [])
             let config = SCStreamConfiguration()

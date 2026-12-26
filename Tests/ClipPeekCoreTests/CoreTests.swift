@@ -841,6 +841,27 @@ final class MarkdownTests: XCTestCase {
         XCTAssertEqual(Markdown.inlinePlain("snake_case_name and 2*3*4"), "snake_case_name and 2*3*4")
     }
 
+    /// エディタの見た目で、コードやリンクの中を強調と取り違えない（変換と同じ決まり）
+    func testInlineSpansMaskCodeAndLinks() {
+        func bold(_ s: String) -> [NSRange] {
+            let masked = Markdown.inlineSpans(s).masked
+            XCTAssertEqual((masked as NSString).length, (s as NSString).length)
+            return Markdown.regex(MarkdownPattern.boldAsterisk)!.matches(in: masked, range: NSRange(location: 0, length: (masked as NSString).length)).map(\.range)
+        }
+        XCTAssertEqual(bold("`a**b**c`"), [])
+        XCTAssertEqual(Markdown.inlineHTML("`a**b**c`"), "<code style=\"font-family:Menlo,monospace\">a**b**c</code>")
+        XCTAssertEqual(bold("[x](https://h/**a**/b) https://h/**c**"), [])
+        // 強調の中にコードがあるときは、全体を強調にする。絵文字があっても位置はずれない
+        XCTAssertEqual(bold("🍣**a `b` c**"), [NSRange(location: 2, length: 11)])
+        let spans = Markdown.inlineSpans("`c` [l](u) https://h []() [a]()")
+        XCTAssertEqual(spans.code, [NSRange(location: 0, length: 3)])
+        XCTAssertEqual(spans.links, [NSRange(location: 4, length: 6), NSRange(location: 11, length: 9)])
+        // 見出しは半角の空白とタブだけ
+        XCTAssertNotNil("## 題".range(of: MarkdownPattern.headingMarker, options: .regularExpression))
+        XCTAssertNil("#　題".range(of: MarkdownPattern.headingMarker, options: .regularExpression))
+        XCTAssertEqual(Markdown.parse("#　題"), [.paragraph("#　題")])
+    }
+
     func testRichTextToMarkdown() {
         let html = "<h1>Title</h1><p>Hello <b>bold</b> and <a href=\"https://e.com\">link</a></p><ul><li>one</li><li>two</li></ul><ol><li>a</li><li>b</li></ol>"
         let attr = RichText.attributed(rtf: nil, html: html)!
@@ -1159,6 +1180,9 @@ final class ScreenshotTests: XCTestCase {
                                               imageSize: CGSize(width: 200, height: 100))
         XCTAssertEqual(SelectionGeometry.sizeLabel(pixelSize: odd.size, scale: 2).pixels, "\(Int(odd.width)) × \(Int(odd.height))")
         XCTAssertFalse(SelectionGeometry.isUsable(CGRect(x: 0, y: 0, width: 2, height: 50)))
+        XCTAssertTrue(SelectionGeometry.isCroppable(CGRect(x: 0, y: 0, width: 1, height: 1)))
+        XCTAssertFalse(SelectionGeometry.isCroppable(CGRect(x: 0, y: 0, width: 1, height: 0)))
+        XCTAssertFalse(SelectionGeometry.isCroppable(CGRect(x: 0, y: 0, width: 0, height: 1)))
     }
 
     func testSettingsDefaultsAndOldData() throws {

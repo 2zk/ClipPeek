@@ -1,6 +1,6 @@
 import Foundation
 
-/// 強調と打ち消しの記法。貼り付ける形への変換（Markdown.inline）とエディタの見た目で、同じ決まりを使う
+/// 記法の決まり。貼り付ける形への変換（Markdown）とエディタの見た目（MarkdownStyler）で、同じものを使う
 public enum MarkdownPattern {
     /// ** は語の途中でも使える（日本語の文中の強調のため）。前後が空白のもの（2 ** 3）は強調にしない
     public static let boldAsterisk = #"\*\*(?!\s)(.+?)(?<!\s)\*\*"#
@@ -9,6 +9,11 @@ public enum MarkdownPattern {
     public static let strike = #"~~(.+?)~~"#
     public static let italicAsterisk = #"(?<![\*\w])\*(?![\s*])(.+?)(?<![\s*])\*(?![\*\w])"#
     public static let italicUnderscore = #"(?<![_\w])_(?![\s_])(.+?)(?<![\s_])_(?![_\w]|\.\w)"#
+    public static let codeSpan = #"`([^`]+)`"#
+    public static let link = #"\[([^\]]+)\]\(([^)\s]+)\)"#
+    public static let url = #"https?://[^\s<>"]+"#
+    /// 見出しの記号（# と後ろの空白）。全角の空白では見出しにしない
+    public static let headingMarker = #"^(#{1,6})[ \t]+"#
 }
 
 /// エディタの Markdown を、貼り付け形式（SPEC 4.6）に変換する。
@@ -33,7 +38,7 @@ public enum Markdown {
 
     static let listRegex = try! NSRegularExpression(pattern: #"^([ \t]*)(?:([-*+])[ \t]+|(・)[ \t]*|(\d{1,9})([.)])[ \t]+)(?:\[([ xX])\][ \t]+)?(.*)$"#)
     /// 末尾の # は、前に空白があるときだけ閉じの記号として外す（「# C#」の # は残す）
-    static let headingRegex = try! NSRegularExpression(pattern: #"^(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$"#)
+    static let headingRegex = try! NSRegularExpression(pattern: MarkdownPattern.headingMarker + #"(.*?)(?:[ \t]+#+)?[ \t]*$"#)
 
     public static func indentWidth(_ s: Substring, tabWidth: Int = 4) -> Int {
         var w = 0
@@ -94,6 +99,20 @@ public enum Markdown {
         inline(text, html: false)
     }
 
+    /// コードスパン・リンク・URL の範囲（UTF-16）と、そこを同じ長さの目印で伏せた文。
+    /// エディタの見た目で、変換（inline）と同じく、これらの中の _ や * を強調と取り違えないために使う
+    public static func inlineSpans(_ line: String) -> (code: [NSRange], links: [NSRange], masked: String) {
+        let s = NSMutableString(string: line)
+        func take(_ pattern: String) -> [NSRange] {
+            let found = regex(pattern)?.matches(in: s as String, range: NSRange(location: 0, length: s.length)).map(\.range) ?? []
+            for r in found { s.replaceCharacters(in: r, with: String(repeating: mark, count: r.length)) }
+            return found
+        }
+        let code = take(MarkdownPattern.codeSpan)
+        let links = take(MarkdownPattern.link) + take(MarkdownPattern.url)
+        return (code, links, s as String)
+    }
+
     /// 退避した部分の目印（本文に紛れ込んだものは先に取り除く）
     private static let mark = "\u{1}"
 
@@ -105,14 +124,14 @@ public enum Markdown {
         }
         var s = text.replacingOccurrences(of: mark, with: "")
         // コードスパン・リンク・URL は、強調の記号（_ や *）を含んでいても崩さないよう、先に退避する
-        s = replace(s, #"`([^`]+)`"#) { g in
+        s = replace(s, MarkdownPattern.codeSpan) { g in
             stash(html ? "<code style=\"font-family:Menlo,monospace\">\(escapeHTML(g[1]))</code>" : g[1])
         }
-        s = replace(s, #"\[([^\]]+)\]\(([^)\s]+)\)"#) { g in
+        s = replace(s, MarkdownPattern.link) { g in
             if html { return stash("<a href=\"\(escapeHTML(g[2]))\">\(escapeHTML(g[1]))</a>") }
             return stash(g[1] == g[2] ? g[2] : "\(g[1]) (\(g[2]))")
         }
-        s = replace(s, #"https?://[^\s<>"]+"#) { g in stash(html ? escapeHTML(g[0]) : g[0]) }
+        s = replace(s, MarkdownPattern.url) { g in stash(html ? escapeHTML(g[0]) : g[0]) }
         if html { s = escapeHTML(s) }
         func wrap(_ tag: String) -> ([String]) -> String {
             { g in html ? "<\(tag)>\(g[1])</\(tag)>" : g[1] }

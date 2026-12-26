@@ -161,8 +161,7 @@ enum ScreenshotOutput {
 
     /// 見た目の大きさに縮めてコピーする（SPEC 8.3）。クリップボードに残すコピーなので、履歴にも記録する（SPEC 5.7）
     static func copyAtDisplaySize(_ data: Data, scale: CGFloat) {
-        guard scale > 1, let src = CGImageSourceCreateWithData(data as CFData, nil),
-              let image = CGImageSourceCreateImageAtIndex(src, 0, nil),
+        guard scale > 1, let image = ImageCodec.decode(data),
               let small = ImageCodec.resample(image, factor: 1 / scale), let png = ImageCodec.encode(small, type: .png, dpi: 72) else {
             HUD.shared.show(L("見た目の大きさにできませんでした", "Couldn't shrink to on-screen size"))
             return

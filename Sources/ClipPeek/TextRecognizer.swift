@@ -29,11 +29,6 @@ nonisolated enum TextRecognizer {
         return OCRLayout.arrange(lines)
     }
 
-    static func cgImage(_ data: Data) -> CGImage? {
-        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-        return CGImageSourceCreateImageAtIndex(src, 0, nil)
-    }
-
     /// 裏で読み取り、メインで結果を返す
     @MainActor static func readAsync(_ image: CGImage, completion: @escaping @MainActor (String) -> Void) {
         let language = AppModel.shared.settings.screenshot.ocrLanguage
@@ -112,7 +107,7 @@ final class OCRIndexer {
         queue.async { [weak self] in
             // 読めなかったときは nil（「文字がなかった」とは記録しない）
             let text: String? = {
-                guard let data = store?.readBlob(id: blob), let cg = TextRecognizer.cgImage(data) else { return nil }
+                guard let data = store?.readBlob(id: blob), let cg = ImageCodec.decode(data) else { return nil }
                 return TextRecognizer.text(cg, language: language)
             }()
             DispatchQueue.main.async { [weak self] in

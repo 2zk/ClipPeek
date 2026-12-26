@@ -6,7 +6,7 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
     weak var editor: AnnotationEditorController?
 
     /// 回転した後の元の画像（回すたびに作り直す）
-    private(set) var rotatedBase: CGImage?
+    private var rotatedBase: CGImage?
     private var rotatedTurns = -1
 
     /// 書いている途中の注釈
@@ -68,7 +68,8 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
         needsDisplay = true
     }
 
-    private func currentBase() -> CGImage? {
+    /// 今の向きに回した元の画像。書き出しや読み取りにも、描いているものと同じ画像を使う
+    func currentBase() -> CGImage? {
         guard let editor, let base = editor.baseImage else { return nil }
         if rotatedTurns != doc.quarterTurns || rotatedBase == nil {
             rotatedBase = AnnotationRenderer.rotated(base, turns: doc.quarterTurns)

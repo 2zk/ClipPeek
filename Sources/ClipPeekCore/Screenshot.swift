@@ -182,6 +182,11 @@ public enum SelectionGeometry {
         CGRect(x: r.minX, y: primaryHeight - r.maxY, width: r.width, height: r.height)
     }
 
+    /// 切り抜いて画像にできる範囲か（どちらの辺も 1px 以上）
+    public static func isCroppable(_ pixelRect: CGRect) -> Bool {
+        pixelRect.width >= 1 && pixelRect.height >= 1
+    }
+
     /// 小さすぎる範囲は撮らない（クリックだけで撮ってしまわないように）
     public static func isUsable(_ selection: CGRect) -> Bool {
         selection.width >= 3 && selection.height >= 3

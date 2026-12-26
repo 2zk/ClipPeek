@@ -206,7 +206,7 @@ extension PanelController {
         if let text = model.history.item(id: item.id)?.ocrText, !text.isEmpty {
             return TextCopy.copy(text, source: L("画像", "the image"))
         }
-        guard let data = model.imageData(for: item), let cg = TextRecognizer.cgImage(data) else {
+        guard let data = model.imageData(for: item), let cg = ImageCodec.decode(data) else {
             HUD.shared.show(L("画像を読み込めませんでした", "Couldn’t load the image"))
             return
         }

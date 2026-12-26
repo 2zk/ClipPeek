@@ -318,8 +318,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     private func open(data: Data, origin: AnnotationOrigin, target: NSRunningApplication?, document: AnnotationDocument?) {
-        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
-              let image = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else {
+        guard let image = ImageCodec.decode(data, immediately: true) else {
             HUD.shared.show(L("画像を読めませんでした", "Couldn't read the image"))
             return
         }
@@ -582,7 +581,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         canvas.finishText(commit: true)
         if let lastOutput, !isDirty { return lastOutput }
         if let untouched = commitUntouched() { return untouched }
-        guard let base = canvas.rotatedBase ?? baseImage.map({ AnnotationRenderer.rotated($0, turns: doc.quarterTurns) }),
+        guard let base = canvas.currentBase(),
               let out = AnnotationRenderer.render(doc, rotatedBase: base),
               let png = ImageCodec.encode(out, type: .png, dpi: 72 * doc.effectiveScale) else {
             HUD.shared.show(L("編集後の画像を作れませんでした", "Couldn't create the edited image"))
@@ -626,7 +625,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     /// （空の注釈や、編集前の画像の写しを作らないため）。当てはまらなければ nil
     private func commitUntouched() -> (png: Data, image: CGImage)? {
         // PNG でない元の画像（ほかのアプリの画像を直した項目など）は、ふつうに書き出して PNG にする
-        guard saveState.isUntouched(doc), let baseData, let baseImage, baseData.starts(with: [0x89, 0x50, 0x4E, 0x47]) else { return nil }
+        guard saveState.isUntouched(doc), let baseData, let baseImage, baseData.isPNG else { return nil }
         switch origin {
         case .freshCapture(let fileURL):
             origin = .capture(itemID: ScreenshotOutput.deliverEdited(baseImage, png: baseData, fileURL: fileURL), fileURL: fileURL)
@@ -724,7 +723,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
 
     /// 写っている文字からメールアドレスなどを探し、候補として枠で示す。勝手には隠さず、選んだものだけを塗りつぶす
     @objc private func findRedactions() {
-        guard let base = canvas.rotatedBase ?? baseImage else { return }
+        guard let base = canvas.currentBase() else { return }
         endRedaction()
         redactButton.isEnabled = false
         let turns = doc.quarterTurns, image = baseImage
@@ -834,7 +833,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     // MARK: - QR コード（SPEC 9.1）
 
     @objc private func readQRCode() {
-        guard let base = canvas.rotatedBase ?? baseImage else { return }
+        guard let base = canvas.currentBase() else { return }
         DispatchQueue.global(qos: .userInitiated).async {
             let request = VNDetectBarcodesRequest()
             request.symbologies = [.qr]

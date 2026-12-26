@@ -18,8 +18,7 @@ enum ImageConverter {
     }
 
     static func convert(_ data: Data, spec: ResizeSpec, format: ImageOutputFormat, quality: Double) -> Output? {
-        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
-              let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+        guard let image = ImageCodec.decode(data) else { return nil }
         let original = CGSize(width: image.width, height: image.height)
         guard spec.isAcceptable(for: original) else { return nil }
         let target = spec.target(for: original)

@@ -217,7 +217,7 @@ enum MarkdownStyler {
                 storage.addAttribute(.font, value: monoFont, range: range)
                 continue
             }
-            if let m = line.range(of: #"^#{1,6}\s"#, options: .regularExpression) {
+            if let m = line.range(of: MarkdownPattern.headingMarker, options: .regularExpression) {
                 let level = line[m].filter { $0 == "#" }.count
                 let size: CGFloat = baseSize + ([1: 8, 2: 4, 3: 2][level] ?? 1)
                 storage.addAttribute(.font, value: NSFont.boldSystemFont(ofSize: size), range: range)
@@ -253,14 +253,15 @@ enum MarkdownStyler {
     }
 
     private static func inline(_ storage: NSTextStorage, line: String, offset: Int) {
-        let ns = line as NSString
+        // 書式付きにするときと同じ決まりで見せる（Markdown.inline と同じ記法。コードやリンクの中は強調にしない）
+        let spans = Markdown.inlineSpans(line)
+        func shifted(_ r: NSRange) -> NSRange { NSRange(location: r.location + offset, length: r.length) }
         func each(_ pattern: String, _ body: (NSRange) -> Void) {
             guard let re = Markdown.regex(pattern) else { return }
-            for m in re.matches(in: line, range: NSRange(location: 0, length: ns.length)) {
-                body(NSRange(location: m.range.location + offset, length: m.range.length))
+            for m in re.matches(in: spans.masked, range: NSRange(location: 0, length: (spans.masked as NSString).length)) {
+                body(shifted(m.range))
             }
         }
-        // 書式付きにするときと同じ決まりで見せる（Markdown.inline と同じ記法）
         each(MarkdownPattern.boldAsterisk) { r in
             storage.applyFontTraits(.boldFontMask, range: r)
         }
@@ -273,17 +274,14 @@ enum MarkdownStyler {
         each(MarkdownPattern.italicUnderscore) { r in
             storage.applyFontTraits(.italicFontMask, range: r)
         }
-        each(#"https?://[^\s<>"]+"#) { r in
-            storage.addAttribute(.foregroundColor, value: NSColor.linkColor, range: r)
-        }
         each(MarkdownPattern.strike) { r in
             storage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: r)
         }
-        each(#"`[^`]+`"#) { r in
-            storage.addAttributes([.font: monoFont, .backgroundColor: NSColor.quaternaryLabelColor], range: r)
+        for r in spans.code {
+            storage.addAttributes([.font: monoFont, .backgroundColor: NSColor.quaternaryLabelColor], range: shifted(r))
         }
-        each(#"\[[^\]]+\]\([^)\s]*\)"#) { r in
-            storage.addAttribute(.foregroundColor, value: NSColor.linkColor, range: r)
+        for r in spans.links {
+            storage.addAttribute(.foregroundColor, value: NSColor.linkColor, range: shifted(r))
         }
     }
 }

@@ -17,6 +17,12 @@ nonisolated enum ImageCodec {
                          space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: info)
     }
 
+    /// 画像のデータを読む（写真の向きは直さない）。immediately を付けると、最初に描くときではなくここで展開する
+    static func decode(_ data: Data, immediately: Bool = false) -> CGImage? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(src, 0, immediately ? [kCGImageSourceShouldCacheImmediately: true] as CFDictionary : nil)
+    }
+
     /// 画像をファイルの形式で書き出す。dpi を付けると、対応するアプリでは見た目の大きさで出る
     static func encode(_ image: CGImage, typeIdentifier: String, dpi: CGFloat? = nil, quality: Double? = nil) -> Data? {
         let data = NSMutableData()
