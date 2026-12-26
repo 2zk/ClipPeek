@@ -86,6 +86,10 @@ step "違うアプリを断る"
 ditto -x -k "$DIST/ClipPeek-$VERSION.zip" "$WORK/app"
 APP="$WORK/app/ClipPeek.app"
 must_fail "配布用の証明書で署名されていません" env CLIPPEEK_RELEASE_CONFIG="$WORK/other-cert.sh" scripts/release/verify-app.sh "$APP" "$VERSION"
+# 同梱したコマンドが、リンクからも動くこと。ファイルがないときは止まること（クリップボードには触れない）
+ln -s "$APP/Contents/Helpers/clippeek" "$WORK/clippeek"
+[[ "$("$WORK/clippeek" --version)" == "clippeek $VERSION" ]] || { echo "clippeek のバージョンが違います" >&2; exit 1; }
+must_fail "none.txt" "$WORK/clippeek" none.txt
 must_fail "CFBundleShortVersionString" scripts/release/verify-app.sh "$APP" 98.0.0
 printf ' ' >> "$APP/Contents/Resources/Sparkle-LICENSE.txt"
 must_fail "sealed resource" scripts/release/verify-app.sh "$APP" "$VERSION"

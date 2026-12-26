@@ -25,6 +25,13 @@ let package = Package(
                              // .app の中の Sparkle.framework を見つけられるようにする
                              .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
         ),
+        // ターミナルのコマンド clippeek。大文字と小文字を区別しないディスクで本体の ClipPeek とぶつかるので、
+        // 組み立ての間は別の名前にし、build-app.sh で Contents/Helpers/clippeek に置く
+        .executableTarget(
+            name: "ClipPeekCLI",
+            dependencies: ["ClipPeekCore"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
         .testTarget(
             name: "ClipPeekCoreTests",
             dependencies: ["ClipPeekCore"],

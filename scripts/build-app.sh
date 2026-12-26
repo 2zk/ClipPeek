@@ -30,6 +30,8 @@ PASSFILE="$HOME/.config/clippeek-dev/keychain-password"
 IDENTITY="${CLIPPEEK_SIGN_IDENTITY:-ClipPeek Dev}"
 BUNDLE_ID="io.github.2zk.ClipPeek"
 EXECUTABLE="ClipPeek"
+# ターミナルのコマンド。大文字と小文字を区別しないディスクで本体とぶつからないよう、MacOS ではなく Helpers に置く
+COMMAND="clippeek"
 MODE="${1:-}"
 case "$MODE" in
   ""|--install|--dev|--dev-build|--dev-stop) ;;
@@ -41,6 +43,8 @@ if [[ "$MODE" == --dev* ]]; then
   BUNDLE_ID="io.github.2zk.ClipPeek.dev"
   # 名前を変えておくと、--install の pkill -x ClipPeek に巻き込まれない
   EXECUTABLE="ClipPeekDev"
+  # 普段の clippeek のリンクに触れないよう、別の名前にする（TerminalCommand.swift と合わせる）
+  COMMAND="clippeek-dev"
   DEV_HOME="$PWD/build/dev-home"
 fi
 
@@ -64,8 +68,9 @@ BIN="$(swift build -c "$CONFIG" --show-bin-path)/ClipPeek"
 
 if [[ "$MODE" == --dev* ]]; then stop_dev; fi
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/$EXECUTABLE"
+cp "$(dirname "$BIN")/ClipPeekCLI" "$APP/Contents/Helpers/$COMMAND"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 # アプリのアイコン（作り直すときは scripts/make-icon.sh）
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
@@ -114,6 +119,7 @@ SPARKLE="$APP/Contents/Frameworks/Sparkle.framework/Versions/Current"
 for part in Autoupdate XPCServices/Downloader.xpc XPCServices/Installer.xpc Updater.app ""; do
   "${SIGN[@]}" --preserve-metadata=identifier,entitlements,flags "$(cd "$SPARKLE" && pwd -P)/$part"
 done
+"${SIGN[@]}" --options runtime --identifier "$BUNDLE_ID.cli" "$APP/Contents/Helpers/$COMMAND"
 # Hardened Runtime を有効にする。自己署名では Sparkle と同じ開発者だと示せないので、その確認だけを外す（entitlements）
 "${SIGN[@]}" --options runtime --entitlements Resources/ClipPeek.entitlements --identifier "$BUNDLE_ID" "$APP"
 codesign --verify --deep --strict "$APP"

@@ -17,7 +17,7 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 SPARKLE="$APP/Contents/Frameworks/Sparkle.framework/Versions/Current"
 # Sparkle の部品も同じ証明書でないと、更新が動かない
-for target in "$APP" "$SPARKLE" "$SPARKLE"/{Autoupdate,Updater.app,XPCServices/Downloader.xpc,XPCServices/Installer.xpc}; do
+for target in "$APP" "$APP/Contents/Helpers/clippeek" "$SPARKLE" "$SPARKLE"/{Autoupdate,Updater.app,XPCServices/Downloader.xpc,XPCServices/Installer.xpc}; do
   target="$(realpath "$target")"
   rm -f "$WORK"/cert*
   codesign -d --extract-certificates="$WORK/cert" "$target" 2>/dev/null || true
@@ -52,5 +52,5 @@ while IFS= read -r -d '' file; do
   [[ "$archs" == arm64 ]] || die "Apple シリコン以外の部分が入っています: ${file}（${archs}）"
   count=$((count + 1))
 done < <(find "$APP/Contents" -type f -print0)
-[[ $count -ge 6 ]] || die "実行ファイルが足りません（$count 個）"
+[[ $count -ge 7 ]] || die "実行ファイルが足りません（$count 個）"
 echo "アプリを確かめました: $VERSION"

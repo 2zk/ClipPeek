@@ -125,6 +125,7 @@ struct SettingsView: View {
             case .general:
                 generalSection
                 permissionsSection
+                TerminalCommandSection(command: .shared)
                 updatesSection
                 exportSection
             case .panel:

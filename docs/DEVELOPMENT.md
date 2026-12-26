@@ -13,6 +13,7 @@
 | --- | --- |
 | `Sources/ClipPeekCore` | 判定のロジック（履歴、検索、保存、貼り付けの流れなど）。試験はここを対象にする |
 | `Sources/ClipPeek` | 画面と、macOS とのやり取り |
+| `Sources/ClipPeekCLI` | ターミナルのコマンド `clippeek`。アプリの `Contents/Helpers` に入れる（ClipPeek Dev では `clippeek-dev`） |
 | `Tests/ClipPeekCoreTests` | 試験 |
 | `scripts` | アプリの組み立て、アップデートの試験、アイコンの作成 |
 | `scripts/release` | 配布版の作成と検査。手順は [RELEASING.md](RELEASING.md) |

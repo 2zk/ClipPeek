@@ -60,6 +60,9 @@ extension AppModel {
         let bundleID = front?.bundleIdentifier
 
         // ファイル
+        // 件数が多いと、書かれた直後の 1〜2 ミリ秒だけ、一部のファイルしか見えないことがある（300 件で実測）。
+        // 履歴だけ欠けないよう、少し待ってから一覧を読む
+        if settings.recordFiles, types.contains(NSPasteboard.PasteboardType.fileURL.rawValue) { usleep(10_000) }
         if settings.recordFiles, types.contains(NSPasteboard.PasteboardType.fileURL.rawValue),
            let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
             let item = ClipItem.files(paths: urls.map(\.path), sourceBundleID: bundleID, sourceAppName: appName)

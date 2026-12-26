@@ -17,6 +17,7 @@
 - **エディタ**: 貼り付ける前に文章を整えます
 - **フォルダ**: よく使うフォルダの画像や文書を、パネルから貼り付けます
 - **スクリーンショット**: 撮影、注釈、画面の文字の読み取り
+- **ターミナル**: `clippeek 見積書.pdf` でファイルをコピーし、チャットなどに貼り付けます（設定の「一般」で使えるようにします）
 
 <img src="docs/images/annotation-ja.png" width="720" alt="注釈エディタ。スクリーンショットに枠、番号、矢印、文字、モザイクを付けている">
 
@@ -47,6 +48,7 @@ ClipPeek is still being tested ahead of 1.0.0. Please report anything you notice
 - **Editor**: Polish text before you paste it
 - **Folders**: Paste images and documents from your favorite folders
 - **Screenshots**: Capture, annotate, and read text on screen
+- **Terminal**: Copy files with `clippeek invoice.pdf`, then paste them into a chat or another app (set it up in Settings > General)
 
 <img src="docs/images/annotation-en.png" width="720" alt="The annotation editor, with a frame, numbers, an arrow, text, and mosaic on a screenshot">
 
