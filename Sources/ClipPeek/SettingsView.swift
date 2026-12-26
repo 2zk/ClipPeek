@@ -89,11 +89,6 @@ struct SettingsView: View {
     /// 同期の状態が変わったら描き直す
     @State private var syncTick = 0
 
-    private func optionalInt(_ kp: WritableKeyPath<HistoryLimits, Int?>) -> Binding<String> {
-        Binding(get: { model.s.limits[keyPath: kp].map(String.init) ?? "" },
-                set: { model.s.limits[keyPath: kp] = Int($0).flatMap { $0 > 0 ? $0 : nil } })
-    }
-
     /// 保存した色（RGBA）を ColorPicker で選べるようにする。枠に使うので不透明にする
     private func frameColor(_ kp: WritableKeyPath<AppSettings, RGBA>) -> Binding<Color> {
         Binding(get: {
@@ -314,7 +309,7 @@ struct SettingsView: View {
     /// 件数の上限や保存期間の 1 行。空欄は無制限
     private func limitRow(_ title: String, _ kp: WritableKeyPath<HistoryLimits, Int?>) -> some View {
         LabeledContent(title) {
-            TextField("", text: optionalInt(kp), prompt: Text(L("無制限", "Unlimited"))).labelsHidden().frame(width: 80)
+            LimitField(value: $model.s.limits[dynamicMember: kp]).frame(width: 80)
                 .accessibilityLabel(title)
         }
     }
@@ -330,7 +325,7 @@ struct SettingsView: View {
                 Toggle(L("終了時に履歴を消す（ピン留めは残す）", "Clear history on quit (keeps pinned items)"), isOn: $model.s.clearOnQuit)
                 ChoicePicker(L("定期的に履歴を消す（ピン留めは残す）", "Clear history periodically (keeps pinned items)"), selection: $model.s.periodicClear)
                 Toggle(L("履歴をすべて消すときに確認する", "Confirm before clearing all history"), isOn: $model.s.confirmClearAll)
-                Note(L("履歴数の上限と保存期間は、下で種類ごとに決めます。超えたものは古い順に消えます。空欄にすると無制限になります。ピン留めした項目は数えず、消しません。", "Set the maximum number of items and how long to keep them for each type below. The oldest items over a limit are removed. Leave a field empty for no limit. Pinned items aren't counted or removed."))
+                Note(L("履歴数の上限と保存期間は、下で種類ごとに決めます。超えたものは古い順に消えます。空欄にすると無制限になります。ピン留めした項目は数えず、消しません。変えた数は、Return を押すか、ほかの欄に移ると反映されます。", "Set the maximum number of items and how long to keep them for each type below. The oldest items over a limit are removed. Leave a field empty for no limit. Pinned items aren't counted or removed. Changes take effect when you press Return or move to another field."))
             }
             Section(L("テキスト", "Text")) {
                 LabeledContent(L("記録する形式", "Record")) {
@@ -893,5 +888,37 @@ struct StatusBadge: View {
             Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                 .foregroundStyle(ok ? .green : .orange)
         }
+    }
+}
+
+/// 件数の上限や保存期間の欄。入力の途中（「500」と打つときの「5」）で履歴を消さないよう、
+/// 打っている文字はここに持ち、Return を押すか欄を離れたときに反映する。
+/// （TextField の value:format: は、読める数になるたびに反映するので使えない）
+private struct LimitField: View {
+    @Binding var value: Int?
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("", text: $text, prompt: Text(L("無制限", "Unlimited"))).labelsHidden()
+            .focused($focused)
+            .onAppear { text = LimitFormat.text(value) }
+            // 設定の読み込みなど、ほかから変わったとき
+            .onChange(of: value) { _, new in if !focused { text = LimitFormat.text(new) } }
+            .onChange(of: focused) { _, now in if !now { commit() } }
+            .onSubmit(commit)
+            .onDisappear(perform: commit)
+            // 窓を閉じるときは、欄を離れた知らせが届かない
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { n in
+                if n.object is SettingsWindow { commit() }
+            }
+    }
+
+    /// 打った値を反映する。読めなければ元の値に戻す
+    private func commit() {
+        let new = LimitFormat.value(from: text, current: value)
+        if new != value { value = new }
+        // 大きすぎる数は設定の側で範囲に収まるので、入れた後の値を見せる
+        text = LimitFormat.text(value)
     }
 }
