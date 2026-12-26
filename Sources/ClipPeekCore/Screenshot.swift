@@ -110,6 +110,13 @@ public enum ScreenshotNaming {
         return s.isEmpty ? "Screenshot" : s
     }
 
+    /// ファイル名に使える長さ（255 バイト）に収まるよう、番号や拡張子の分を残して末尾を切る
+    public static func shortened(_ name: String, maxBytes: Int = 200) -> String {
+        var s = name
+        while s.utf8.count > maxBytes { s.removeLast() }
+        return s
+    }
+
     /// 同じ名前のファイルがあるときは、上書きせずに末尾へ番号を付ける（「名前 2.png」）
     public static func uniqueFileName(base: String, ext: String, exists: (String) -> Bool) -> String {
         let first = "\(base).\(ext)"

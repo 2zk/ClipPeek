@@ -84,6 +84,12 @@ final class PanelController: NSObject {
     /// スニペットのフォルダの中を見ているとき、そのフォルダ。nil ならフォルダの一覧（SPEC 7.2）
     var snippetFolderFilter: UUID?
     let quickLook = QuickLookSource()
+    /// Quick Look に見せているもの、または用意しているもの。見せていなければ nil、確かめている途中は空
+    var quickLookContents: [QuickLookContent]?
+    /// quickLookContents を見せるために、Quick Look の窓を出した
+    var quickLookPresented = false
+    /// Quick Look を開いた回数。閉じた知らせが遅れて届いたとき、次に開いたものを片付けないため
+    var quickLookSession = 0
     /// Quick Look を出している間、ほかのアプリでのクリックを見張る。
     /// （ClipPeek は手前のアプリにならないため、Quick Look の窓がキーを持っているかどうかでは判断できない）
     var outsideClickMonitor: Any?
@@ -665,6 +671,8 @@ final class PanelController: NSObject {
         }
         syncGridSelection()
         updatePreview()
+        // 選んでいる場所が同じでも、中身が変わったり、ファイルがあるか分かったりしたとき
+        refreshQuickLook()
     }
 
     // MARK: - タブ

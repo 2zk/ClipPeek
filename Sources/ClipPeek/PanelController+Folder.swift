@@ -328,9 +328,16 @@ extension PanelController {
         DispatchQueue.main.asyncAfter(deadline: .now() + TimeInterval(seconds), execute: work)
     }
 
-    /// ⌘Y / Space。フォルダタブは Quick Look、ほかのタブはパネルの中の大きなプレビュー
+    /// ⌘Y / Space。画像とファイル（フォルダタブと履歴）は Quick Look、文字やスニペットはパネルの中の大きなプレビュー（SPEC 5.3）
     func togglePreview() {
-        if selectionIsFiles || showsFolderTab { toggleQuickLook() } else { toggleLargePreview() }
+        if quickLookWanted { closeQuickLook(); return }
+        switch quickLookSelection(selectedRows) {
+        case .ready, .checking:
+            showQuickLook()
+        case .panel, .unavailable:
+            // フォルダタブで何も選んでいないときは、見せるものがない
+            if !showsFolderTab { toggleLargePreview() }
+        }
     }
 }
 

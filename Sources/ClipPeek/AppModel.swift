@@ -377,7 +377,7 @@ final class AppModel {
         settlePendingCaptures()
         // 一時的な履歴と下書きは残さない（普段の下書きに戻してから保存する）
         exitTemporaryMode()
-        ImageConverter.removeTemporaryFiles()
+        TemporaryFiles.removeAll()
         if settings.clearOnQuit { clearForMaintenance() }
         EditorController.shared.syncDraftForTermination()
         flush()
@@ -571,6 +571,8 @@ final class AppModel {
         ClipboardMonitor.shared.watch.settle()
         settlePendingCaptures()
         EditorController.shared.syncDraftForModeChange()
+        // 普段の履歴の画像を、見せたままにしない
+        QuickLookTemp.shared.removeAll()
         saveImmediately()
         saveDrafts()
         savedHistory = history
@@ -618,7 +620,7 @@ final class AppModel {
         ClipboardMonitor.shared.watch.settle()
         settlePendingCaptures()
         (history.items + history.itemsHeldForUndo).forEach(discardContent)
-        ImageConverter.removeTemporaryFiles()
+        TemporaryFiles.removeAll()
         history = normal
         drafts = savedDrafts ?? drafts
         savedHistory = nil
@@ -696,7 +698,7 @@ final class AppModel {
         if since == nil {
             let unreadable = includingUnreadable ? Result { try removeUnreadable() } : nil
             removed.forEach(discardContent)
-            ImageConverter.removeTemporaryFiles()
+            TemporaryFiles.removeAll()
             // すべて消した後に、⌘Z で前に消したものが戻らないようにする
             history.discardUndo().forEach(discardContent)
             saveImmediately()
@@ -789,6 +791,12 @@ final class AppModel {
     // MARK: - 注釈（SPEC 9.2）
 
     func blobData(_ id: UUID) -> Data? { store?.readBlob(id: id) }
+
+    /// 暗号化したファイルを読む処理。裏で読むときに使う
+    var blobReader: @Sendable (UUID) -> Data? {
+        let store = store
+        return { store?.readBlob(id: $0) }
+    }
 
     /// 残してある注釈と、編集前の画像。どちらかでも読めなければ nil（注釈のない画像として開く）
     func savedAnnotation(for item: ClipItem) -> (original: Data, document: AnnotationDocument)? {

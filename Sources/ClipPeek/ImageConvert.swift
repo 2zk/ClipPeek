@@ -59,8 +59,7 @@ enum ImageConverter {
         FileManager.default.temporaryDirectory.appendingPathComponent("ClipPeek-Converted", isDirectory: true)
     }
 
-    /// 変換した画像の一時ファイルを片付ける（暗号化していない写しを残さないため。起動・終了時、
-    /// 一時履歴モードを終えたとき、履歴をすべて消したときに呼ぶ）
+    /// 変換した画像の一時ファイルを片付ける（暗号化していない写しを残さないため。TemporaryFiles から呼ぶ）
     static func removeTemporaryFiles() {
         try? FileManager.default.removeItem(at: temporaryDirectory)
     }

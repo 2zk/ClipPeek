@@ -28,8 +28,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         model.runPeriodicClearIfDue()
         OCRIndexer.shared.start()
-        // 前回の起動で残った、変換した画像の一時ファイルを片付ける
-        ImageConverter.removeTemporaryFiles()
+        // 前回の起動で残った一時ファイル（変換した画像、Quick Look の写し）を片付ける
+        TemporaryFiles.removeAll()
         SnippetSyncService.shared.start()
         Updater.shared.start()
         // 取り消しの期限が切れた画像や、上限を超えたものを定期的に片付ける。定期的に履歴を消す時期も確かめる

@@ -10,16 +10,81 @@ extension PanelController {
         QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible
     }
 
-    func toggleQuickLook() {
-        if quickLookVisible { closeQuickLook() } else { showQuickLook() }
+    /// Quick Look を見せているか、見せる用意をしている
+    var quickLookWanted: Bool { quickLookVisible || (quickLookContents != nil && !quickLookPresented) }
+
+    /// 選んだ行を、Quick Look で見せるか、パネルの中のプレビューで見せるか
+    func quickLookSelection(_ rows: [PanelRow]) -> QuickLookSelection {
+        QuickLookSelection(rows: rows.map { row in
+            switch row {
+            case .file(let f): return .folderFile(path: f.url.path)
+            case .item(let i): return .item(i)
+            case .snippet, .snippetFolder: return .other
+            }
+        }, exists: FileProbe.shared.exists)
     }
 
+    /// 選んだものを Quick Look で見せる。見せている間に呼ぶと、中身を選び直したものに替える。
+    /// 履歴の画像は暗号化してあるので、裏で写しを作ってから見せる（それまでは前のものを見せておく）
     func showQuickLook() {
-        let urls = selectedFiles.map(\.url)
-        guard !urls.isEmpty, let ql = QLPreviewPanel.shared() else { return }
+        // 閉じた知らせが来ないまま閉じていたら、片付けてから始める
+        if quickLookPresented, !quickLookVisible { endQuickLookSession() }
+        let contents: [QuickLookContent]
+        switch quickLookSelection(selectedRows) {
+        case .panel, .unavailable:
+            closeQuickLook()
+            return
+        case .checking:
+            // 分かったら一覧が読み直され、refreshQuickLook からもう一度ここに来る
+            contents = []
+        case .ready(let c):
+            contents = c
+        }
+        guard contents != quickLookContents else { return }
+        quickLookContents = contents
+        guard !contents.isEmpty else { return }
+        QuickLookTemp.shared.onRemoveAll = { [weak self] in self?.closeQuickLook() }
+        let copies = contents.compactMap { c -> QuickLookTemp.Copy? in
+            guard case .copy(let blob, let name) = c else { return nil }
+            return .init(blob: blob, name: ScreenshotNaming.shortened(ScreenshotNaming.sanitize(name ?? L("画像", "Image"))))
+        }
+        guard !copies.isEmpty else {
+            // 実際のファイルだけなら、待たずに見せる
+            presentQuickLook(contents.compactMap { if case .file(let path) = $0 { URL(fileURLWithPath: path) } else { nil } })
+            QuickLookTemp.shared.clear()
+            return
+        }
+        QuickLookTemp.shared.prepare(copies, read: model.blobReader) { [weak self] made in
+            guard let self, self.quickLookContents == contents else { return }
+            let urls = contents.compactMap { c -> URL? in
+                switch c {
+                case .file(let path): return URL(fileURLWithPath: path)
+                case .copy(let blob, _): return made[blob]
+                }
+            }
+            guard !urls.isEmpty else {
+                self.closeQuickLook()
+                HUD.shared.show(L("画像を読み込めませんでした", "Couldn’t load the image"))
+                return
+            }
+            self.presentQuickLook(urls)
+        }
+    }
+
+    private func presentQuickLook(_ urls: [URL]) {
+        guard !urls.isEmpty, window.isVisible, let ql = QLPreviewPanel.shared() else { closeQuickLook(); return }
+        guard !quickLookVisible else {
+            guard urls != quickLook.urls else { return }
+            quickLook.urls = urls
+            ql.reloadData()
+            applyQuickLookFrameColor(ql)
+            return
+        }
         quickLook.urls = urls
+        quickLookPresented = true
+        let session = quickLookSession
         quickLook.onKey = { [weak self] e in self?.handleKey(e) ?? false }
-        window.onQuickLookEnded = { [weak self] in self?.quickLookEnded() }
+        window.onQuickLookEnded = { [weak self] in self?.quickLookEnded(session: session) }
         watchOutsideClicks()
         window.quickLookSource = quickLook
         // ClipPeek は手前のアプリにならないので、隠れないようにし、パネルより前に出す
@@ -169,34 +234,35 @@ extension PanelController {
     }
 
     /// Quick Look が閉じた。自分の閉じるボタンや検索中の Space で閉じたときも、キー入力をパネルに戻す
-    func quickLookEnded() {
-        stopWatchingOutsideClicks()
-        stopWatchingQuickLookKeys()
-        stopWatchingQuickLookFrame()
-        window.quickLookSource = nil
-        window.onQuickLookEnded = nil
+    func quickLookEnded(session: Int) {
+        if session == quickLookSession { endQuickLookSession() }
         DispatchQueue.main.async { [weak self] in self?.keepKeyInPanel() }
     }
 
-    /// 選び直したときに Quick Look の中身を合わせる
-    func refreshQuickLook() {
-        guard quickLookVisible else { return }
-        let urls = selectedFiles.map(\.url)
-        guard !urls.isEmpty else { closeQuickLook(); return }
-        guard urls != quickLook.urls else { return }
-        quickLook.urls = urls
-        let ql = QLPreviewPanel.shared()!
-        ql.reloadData()
-        applyQuickLookFrameColor(ql)
-    }
-
-    func closeQuickLook() {
-        if quickLookVisible { QLPreviewPanel.shared().orderOut(nil) }
-        // 閉じた後の後始末（パネルにキーを戻すなど）は quickLookEnded で行う。呼ばれなかったときのためにここでも外す
+    /// 見張りと、見せるために作った写しを片付ける
+    private func endQuickLookSession() {
+        quickLookSession += 1
+        quickLookContents = nil
+        quickLookPresented = false
         stopWatchingOutsideClicks()
         stopWatchingQuickLookKeys()
         stopWatchingQuickLookFrame()
         window.quickLookSource = nil
+        QuickLookTemp.shared.clear()
+    }
+
+    /// 選び直したときに Quick Look の中身を合わせる（文字など、Quick Look で見せないものを選んだら閉じる）
+    func refreshQuickLook() {
+        guard quickLookWanted else { return }
+        showQuickLook()
+    }
+
+    /// Quick Look を閉じる。見せる用意をしている途中なら、それもやめる
+    func closeQuickLook() {
+        guard quickLookVisible || quickLookContents != nil else { return }
+        if quickLookVisible { QLPreviewPanel.shared().orderOut(nil) }
+        // 閉じた後にパネルへキーを戻すのは quickLookEnded で行う。呼ばれなかったときのために、片付けはここでも行う
+        endQuickLookSession()
     }
 
     func toggleLargePreview() {

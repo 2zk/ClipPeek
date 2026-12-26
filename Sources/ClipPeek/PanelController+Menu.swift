@@ -61,6 +61,10 @@ extension PanelController {
             return
         }
         let items = selected.compactMap(\.clipItem)
+        let canQuickLook = switch quickLookSelection(selected) {
+        case .ready, .checking: true
+        case .panel, .unavailable: false
+        }
         // 入れ替えがオンのときは、Return が書式なし、「書式なしで貼る」のキーが書式付きになる（SPEC 5.7）
         let swapped = plainKeySwapped && items.count == 1 && items[0].kind == .text
         add(swapped ? L("プレーンテキストで貼り付け", "Paste as Plain Text") : L("貼り付け", "Paste"), .return()) { [weak self] in self?.activate(.normal) }
@@ -71,6 +75,7 @@ extension PanelController {
             add(L("順番に貼る", "Paste in Sequence"), returnKey(for: .sequence)) { [weak self] in self?.startSequence(reversed: false) }
             add(L("逆順に貼る", "Paste in Reverse Order")) { [weak self] in self?.startSequence(reversed: true) }
         }
+        if canQuickLook { add("Quick Look", .command("y")) { [weak self] in self?.showQuickLook() } }
         if items.count == 1, let item = items.first, item.kind == .text, let text = item.text {
             addTransformMenus(menu, text: text, item: item)
         }
