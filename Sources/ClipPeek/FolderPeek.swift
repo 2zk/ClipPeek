@@ -3,10 +3,11 @@ import Carbon.HIToolbox
 import ClipPeekCore
 import QuickLookUI
 
-// MARK: - フォルダの小窓（試作）
+// MARK: - フォルダ常時表示（コードの中では「小窓」と呼ぶ）
 
 /// 登録フォルダの中身を、普段のパネルとは別の小さな窓に出し続ける。
-/// 作業中のアプリを手前に残したまま使う。クリックしたときだけキーを受け、ドラッグではキーを取らない
+/// 作業中のアプリを手前に残したまま使う。キーを受けるのは、クリックしたときとショートカットで出したときだけ。
+/// ドラッグではキーを取らない（SPEC 6.5）
 final class FolderPeekController: NSObject {
     static let shared = FolderPeekController()
 
@@ -28,6 +29,18 @@ final class FolderPeekController: NSObject {
     private var reloadWork: DispatchWorkItem?
     private var retryWork: DispatchWorkItem?
     private var selectionPending = false
+    /// 一覧が次に変わったときに選ぶもの（ゴミ箱に入れた・戻した後。一覧は遅れて届くことがある）
+    private var pendingSelection: PendingSelection?
+    /// キーを受けている間だけ見せる線（作業中のアプリのつもりで打つのを防ぐため）
+    private let keyLine = NSBox()
+
+    /// ゴミ箱に入れる前の確認。出している間はほかの操作を受けない
+    private var confirmView: PeekConfirmView?
+
+    private enum PendingSelection {
+        case index(Int)
+        case paths(Set<String>)
+    }
 
     private let quickLook = QuickLookSource()
     private var quickLookObservers: [NSObjectProtocol] = []
@@ -60,7 +73,7 @@ final class FolderPeekController: NSObject {
     }
 
     private func buildWindow() {
-        window.title = L("フォルダの小窓", "Folder Window")
+        window.title = L("フォルダ常時表示", "Always-Visible Folder")
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.level = .floating
@@ -92,7 +105,10 @@ final class FolderPeekController: NSObject {
         grid.backgroundColors = [.clear]
         grid.setDraggingSourceOperationMask(.copy, forLocal: false)
         grid.setAccessibilityLabel(L("フォルダの中身", "Folder contents"))
-        grid.onClick = { [weak self] in self?.takeKey() }
+        grid.onClick = { [weak self] in
+            if let i = $0 { self?.selectOnly(i) }
+            self?.takeKey()
+        }
         grid.menuForItem = { [weak self] in self?.menu(for: $0) }
         scroll.documentView = grid
         scroll.hasVerticalScroller = true
@@ -106,12 +122,17 @@ final class FolderPeekController: NSObject {
         folderButton.setAccessibilityLabel(L("表示するフォルダ", "Folder to show"))
         folderButton.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
+        keyLine.boxType = .custom
+        keyLine.borderWidth = 0
+        keyLine.fillColor = .controlAccentColor
+        keyLine.isHidden = true
+
         messageLabel.font = .systemFont(ofSize: 11)
         messageLabel.textColor = .secondaryLabelColor
         messageLabel.alignment = .center
         messageLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        for v in [scroll, folderButton, messageLabel] {
+        for v in [scroll, folderButton, messageLabel, keyLine] {
             v.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(v)
         }
@@ -124,6 +145,10 @@ final class FolderPeekController: NSObject {
             scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            keyLine.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            keyLine.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            keyLine.bottomAnchor.constraint(equalTo: scroll.topAnchor),
+            keyLine.heightAnchor.constraint(equalToConstant: 2),
             messageLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 10),
             messageLabel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
             messageLabel.centerYAnchor.constraint(equalTo: root.centerYAnchor),
@@ -141,6 +166,12 @@ final class FolderPeekController: NSObject {
         if wanted, !window.isVisible {
             HUD.shared.show(L("一時履歴モードの間は、フォルダを隠す設定になっています", "Folders are hidden during Temporary History Mode"))
         }
+    }
+
+    /// ショートカットで出したときは、続けて矢印や Space を使えるようにキーも受ける（Esc で作業中のアプリに返す）
+    func toggleFromShortcut() {
+        toggle()
+        if window.isVisible { takeKey() }
     }
 
     private func setWanted(_ on: Bool) {
@@ -170,24 +201,33 @@ final class FolderPeekController: NSObject {
             window.orderFrontRegardless()
             return
         }
-        if changed { reload() }
+        if changed {
+            // 前のフォルダのファイルの確認を、別のフォルダの上に残さない
+            closeConfirm()
+            pendingSelection = nil
+            reload()
+        }
     }
 
     private func orderOut() {
         reloadWork?.cancel()
         retryWork?.cancel()
         closeQuickLook(returnKey: false)
-        window.orderOut(nil)
+        closeConfirm()
+        window.orderOutYieldingKey()
         FolderService.shared.stopWatching(owner: .folderPeek, except: [])
         // 次に出すときに読み直す。隠している間（一時履歴モードなど）に中身を残さない
         entries = []
         folder = nil
         cursor = nil
+        pendingSelection = nil
         grid.reloadData()
     }
 
+    private var orderedFolders: [RegisteredFolder] { FolderPeekLogic.ordered(model.settings.folders, tabOrder: model.settings.tabOrder) }
+
     private func updateFolderButton(selected: RegisteredFolder?) {
-        let folders = model.settings.folders
+        let folders = orderedFolders
         folderButton.removeAllItems()
         for f in folders {
             // addItem(withTitle:) は同じ名前の項目を消すので使わない
@@ -199,10 +239,17 @@ final class FolderPeekController: NSObject {
     }
 
     @objc private func folderChosen() {
-        guard let id = folderButton.selectedItem?.representedObject as? UUID else { return }
+        if let id = folderButton.selectedItem?.representedObject as? UUID { select(folder: id) }
+    }
+
+    private func select(folder id: UUID) {
+        guard id != folder?.id else { return }
+        pendingSelection = nil
+        cursor = nil
         defaults.set(id.uuidString, forKey: DefaultsKey.folderPeekFolder)
         closeQuickLook()
         stateChanged()
+        grid.scroll(.zero)
     }
 
     // MARK: - 一覧
@@ -259,9 +306,43 @@ final class FolderPeekController: NSObject {
         let current = cursor.flatMap { entries.indices.contains($0) ? entries[$0].url : nil }
         entries = new
         grid.reloadData()
-        grid.selectionIndexPaths = Set(new.indices.filter { selected.contains(new[$0].url) }.map { IndexPath(item: $0, section: 0) })
+        var indices = new.indices.filter { selected.contains(new[$0].url) }
         cursor = current.flatMap { url in new.firstIndex { $0.url == url } }
+        switch pendingSelection {
+        case .index(let i)? where indices.isEmpty && !new.isEmpty: indices = [min(i, new.count - 1)]
+        case .paths(let paths)?:
+            let found = new.indices.filter { paths.contains(new[$0].url.path) }
+            if !found.isEmpty { indices = found }
+        default: break
+        }
+        var scrollAfter: Int?
+        if pendingSelection != nil, let first = indices.first {
+            if !(cursor.map(indices.contains) ?? false) { cursor = first }
+            scrollAfter = cursor
+        }
+        // 使うのは一覧が次に変わった 1 回だけ。残すと、ずっと後に届いたファイルを勝手に選んでしまう
+        pendingSelection = nil
+        select(indices)
+        if let scrollAfter { scrollTo(scrollAfter) }
         selectionChanged()
+    }
+
+    private func select<S: Sequence>(_ indices: S) where S.Element == Int {
+        grid.selectionIndexPaths = Set(indices.map { IndexPath(item: $0, section: 0) })
+    }
+
+    /// 複数を選んだ中の 1 つをクリックしたら、それだけを選ぶ（Finder と同じ）。
+    /// macOS の一覧は選択を変えないので、1 つだけ消すつもりで全部消してしまわないように
+    private func selectOnly(_ index: Int) {
+        guard entries.indices.contains(index), grid.selectionIndexPaths.count > 1,
+              grid.selectionIndexPaths.contains(IndexPath(item: index, section: 0)) else { return }
+        cursor = index
+        select([index])
+        selectionChanged()
+    }
+
+    private func scrollTo(_ index: Int) {
+        grid.scrollToItems(at: [IndexPath(item: index, section: 0)], scrollPosition: .nearestHorizontalEdge)
     }
 
     private var selectedURLs: [URL] {
@@ -286,13 +367,29 @@ final class FolderPeekController: NSObject {
         grid.selectionIndexPaths = selected
     }
 
-    private func move(_ delta: Int) {
-        guard let i = FolderPeekLogic.moved(from: cursor ?? grid.selectionIndexPaths.map(\.item).min(), by: delta, count: entries.count) else { return }
-        cursor = i
-        let path: Set<IndexPath> = [IndexPath(item: i, section: 0)]
-        grid.selectionIndexPaths = path
-        grid.scrollToItems(at: path, scrollPosition: .nearestHorizontalEdge)
+    private func move(_ delta: Int, extend: Bool = false) {
+        let selected = Set(grid.selectionIndexPaths.map(\.item))
+        if extend {
+            guard let r = FolderPeekLogic.extended(selected, from: cursor, by: delta, count: entries.count) else { return }
+            cursor = r.cursor
+            select(r.selection)
+        } else {
+            guard let i = FolderPeekLogic.moved(from: cursor ?? selected.min(), by: delta, count: entries.count) else { return }
+            cursor = i
+            select([i])
+        }
+        pendingSelection = nil
+        if let cursor { scrollTo(cursor) }
+        announceCursor()
         selectionChanged()
+    }
+
+    /// 一覧は操作中の部品にならないので、矢印で選んだファイルを読み上げる（パネルと同じ。SPEC 13.2）
+    private func announceCursor() {
+        guard NSWorkspace.shared.isVoiceOverEnabled, let c = cursor, entries.indices.contains(c) else { return }
+        NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [
+            .announcement: entries[c].name, .priority: NSAccessibilityPriorityLevel.medium.rawValue,
+        ])
     }
 
     private func selectionChanged() {
@@ -305,13 +402,28 @@ final class FolderPeekController: NSObject {
 
     private func handleKey(_ e: NSEvent) -> Bool {
         let mods = e.modifierFlags.intersection([.command, .control, .option, .shift])
+        if let confirmView {
+            // 押しっぱなしの Return で答えたことにしない
+            switch (Int(e.keyCode), mods) {
+            case (kVK_Return, []), (kVK_ANSI_KeypadEnter, []): if !e.isARepeat { confirmView.answer(true) }
+            case (kVK_Escape, []): confirmView.answer(false)
+            default:
+                // 文字を打ち始めたら、作業中のアプリのつもりで Delete を押したとみる。やめて、キーを返す
+                if mods.isSubset(of: [.shift]), let c = e.characters?.unicodeScalars.first, CharacterSet.alphanumerics.contains(c) {
+                    confirmView.answer(false)
+                    giveKeyBack()
+                }
+            }
+            return true
+        }
         switch (Int(e.keyCode), mods) {
         case (kVK_Space, []):
             // 押しっぱなしで開け閉めを繰り返さない
             guard !e.isARepeat else { return true }
             if quickLookVisible { closeQuickLook() } else { showQuickLook() }
         case (kVK_Escape, []):
-            if quickLookVisible { closeQuickLook() } else { setWanted(false) }
+            // 出し続ける窓なので、Esc では隠さず、キーだけを作業中のアプリに返す（固定ウィンドウも Esc では閉じない。SPEC 4.3）
+            if quickLookVisible { closeQuickLook() } else { giveKeyBack() }
         case (kVK_LeftArrow, []), (kVK_RightArrow, []):
             let delta = Int(e.keyCode) == kVK_RightArrow ? 1 : -1
             // 複数を選んで開いているときは、選択はそのままで Quick Look の中を順に見る（パネルと同じ。SPEC 6.4）
@@ -323,6 +435,24 @@ final class FolderPeekController: NSObject {
             }
         case (kVK_UpArrow, []): move(-1)
         case (kVK_DownArrow, []): move(1)
+        case (kVK_UpArrow, [.shift]), (kVK_LeftArrow, [.shift]): move(-1, extend: true)
+        case (kVK_DownArrow, [.shift]), (kVK_RightArrow, [.shift]): move(1, extend: true)
+        case (kVK_Tab, [.control]), (kVK_Tab, [.control, .shift]):
+            if let id = FolderPeekLogic.next(after: folder?.id, by: mods.contains(.shift) ? -1 : 1, in: orderedFolders) { select(folder: id) }
+        case (kVK_ANSI_A, [.command]):
+            select(entries.indices)
+            selectionChanged()
+        case (kVK_ANSI_E, [.command]):
+            if let e = entries.first(where: { selectedURLs.contains($0.url) && $0.isImage }) { edit(e.url) }
+        // 押しっぱなしでは動かさない（続けて何枚も消さないように）
+        case (kVK_Delete, []), (kVK_ForwardDelete, []):
+            // キーを受けていることを忘れて、作業中のアプリのつもりで押すことがあるので、設定によらず毎回確かめる
+            if !e.isARepeat { trash(selectedURLs, alwaysConfirm: true) }
+        case (kVK_Delete, [.command]), (kVK_ForwardDelete, [.command]):
+            if !e.isARepeat { trash(selectedURLs) }
+        case (kVK_ANSI_Z, [.command]):
+            if !e.isARepeat { undoTrash() }
+        case (kVK_ANSI_C, [.command, .option]): copyPaths(selectedURLs)
         case (kVK_ANSI_C, [.command]):
             let urls = selectedURLs
             if !urls.isEmpty { FileWriter.copyAndRecord(urls) }
@@ -332,14 +462,89 @@ final class FolderPeekController: NSObject {
         return true
     }
 
+    /// ダブルクリック。画像は注釈エディタ、それ以外は既定のアプリで開く（パネルの設定 folderImageDoubleClick にはよらない）
     private func open(_ url: URL) {
         let isImage = FileRef.imageExtensions.contains(url.pathExtension.lowercased())
-        if isImage, model.settings.folderImageDoubleClick == .annotationEditor { edit(url) } else { NSWorkspace.shared.open(url) }
+        if isImage { edit(url) } else { NSWorkspace.shared.open(url) }
     }
 
     private func edit(_ url: URL) {
         closeQuickLook(returnKey: false)
         AnnotationEditorController.shared.openFile(url, target: FocusTracker.shared.currentExternalFrontmost())
+    }
+
+    private func copyPaths(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        model.copyAndRecord(ItemWriter.formatPaths(urls.map(\.path)))
+        HUD.shared.show(L("パスをコピーしました", "Copied the path"), duration: 1.2)
+    }
+
+    /// ファイルをゴミ箱に入れる。alwaysConfirm は、「次回から確認しない」の設定によらず毎回確かめる（SPEC 6.5）。
+    /// 確認は小窓の中に出す。別の窓（NSAlert）にすると、ボタンを押したときに ClipPeek が手前のアプリになり、
+    /// キーと Quick Look も小窓から離れてしまう
+    private func trash(_ urls: [URL], alwaysConfirm: Bool = false) {
+        // 一覧が更新される前にもう一度押しても、同じファイルを 2 回送らない
+        guard !urls.isEmpty, confirmView == nil, FolderService.shared.trashing.isDisjoint(with: urls) else { return }
+        guard alwaysConfirm || model.settings.confirmTrash else { moveToTrash(urls); return }
+        let view = PeekConfirmView(message: FolderService.trashQuestion(urls), offersSuppression: !alwaysConfirm)
+        view.onAnswer = { [weak self, weak view] ok in
+            let suppress = view?.suppresses ?? false
+            self?.closeConfirm()
+            guard ok else { return }
+            if suppress { AppModel.shared.updateSettings { $0.confirmTrash = false } }
+            self?.moveToTrash(urls)
+        }
+        guard let root = window.contentView else { return }
+        view.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(view)
+        NSLayoutConstraint.activate([
+            view.topAnchor.constraint(equalTo: scroll.topAnchor),
+            view.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            view.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+        ])
+        confirmView = view
+        folderButton.isEnabled = false
+        NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [
+            .announcement: view.message, .priority: NSAccessibilityPriorityLevel.high.rawValue,
+        ])
+    }
+
+    private func closeConfirm() {
+        confirmView?.removeFromSuperview()
+        confirmView = nil
+        folderButton.isEnabled = true
+    }
+
+    private func moveToTrash(_ urls: [URL]) {
+        // 消した所にある、次のファイルを選ぶ。Quick Look を出していれば、続けて次を見せる
+        if let first = entries.firstIndex(where: { urls.contains($0.url) }) { pendingSelection = .index(first) }
+        FolderService.shared.trash(urls) { [weak self] ok in
+            // 1 つも入っていないかもしれないときに「取り消す」を出すと、その前に消したものを戻してしまう
+            HUD.shared.show(FolderService.trashMessage(urls, ok: ok, undoKey: self?.window.isKeyWindow ?? false), actionTitle: ok ? L("取り消す", "Undo") : nil, duration: 4) { self?.undoTrash() }
+            self?.reload()
+            if !ok { self?.pendingSelection = nil }
+        }
+    }
+
+    /// 直前にゴミ箱に入れた 1 回分を戻す。履歴の削除には触れない
+    /// （パネルの undoLast は、パネルのタブを切り替えるので使わない）
+    private func undoTrash() {
+        let service = FolderService.shared
+        // 終わるまで記録に入らないので、今取り消すと、その前に消したものを戻してしまう
+        guard service.trashing.isEmpty else {
+            HUD.shared.show(L("ゴミ箱に入れている途中です。終わってから取り消してください", "Still moving files to the Trash. Undo when it finishes"), duration: 1.5)
+            return
+        }
+        guard service.canUndoTrash else {
+            HUD.shared.show(L("戻せるファイルはありません", "No files to put back"), duration: 1.5)
+            return
+        }
+        model.undoJournal.removeNewest(.fileTrash)
+        let r = service.undoTrash()
+        if !r.restored.isEmpty, window.isVisible { pendingSelection = .paths(Set(r.restored.map(\.path))) }
+        r.showMessage()
+        reload()
     }
 
     /// 右クリックのメニュー。開いている間に一覧が変わっても取り違えないよう、開いたときのファイルを対象にする
@@ -364,7 +569,10 @@ final class FolderPeekController: NSObject {
         }
         m.addItem(.separator())
         m.addItem(ClosureMenuItem(title: L("コピー", "Copy")) { FileWriter.copyAndRecord(urls) })
+        m.addItem(ClosureMenuItem(title: L("パスをコピー", "Copy Path")) { [weak self] in self?.copyPaths(urls) })
         m.addItem(ClosureMenuItem(title: L("Finder で表示", "Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting(urls) })
+        m.addItem(.separator())
+        m.addItem(ClosureMenuItem(title: L("ゴミ箱に入れる", "Move to Trash")) { [weak self] in self?.trash(urls) })
         return m
     }
 
@@ -490,7 +698,7 @@ final class FolderPeekController: NSObject {
     private func giveKeyBack() {
         guard window.isKeyWindow else { return }
         window.acceptsKey = false
-        window.orderOut(nil)
+        window.orderOutYieldingKey()
         window.orderFrontRegardless()
     }
 
@@ -564,8 +772,11 @@ extension FolderPeekController: NSWindowDelegate {
         defaults.set(NSStringFromRect(window.frame), forKey: DefaultsKey.folderPeekFrame)
     }
 
+    func windowDidBecomeKey(_ notification: Notification) { keyLine.isHidden = false }
+
     func windowDidResignKey(_ notification: Notification) {
         window.acceptsKey = false
+        keyLine.isHidden = true
         guard quickLookVisible else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self, self.quickLookVisible else { return }
@@ -599,6 +810,7 @@ extension FolderPeekController: NSCollectionViewDataSource, NSCollectionViewDele
     // クリックでは「外す」「選ぶ」が続けて届くので、まとめて 1 回扱う（途中の空の選択で Quick Look を閉じない）
     func collectionView(_ collectionView: NSCollectionView, didSelectItemsAt indexPaths: Set<IndexPath>) {
         cursor = indexPaths.first?.item
+        pendingSelection = nil
         scheduleSelectionChanged()
     }
 
@@ -631,7 +843,8 @@ extension FolderPeekController: NSCollectionViewDataSource, NSCollectionViewDele
 /// macOS の indexPathForItem(at:) は hitTest を使うので、ここで hitTest を上書きして一覧に集めてはいけない
 private final class PeekCollectionView: NSCollectionView {
     var menuForItem: ((Int) -> NSMenu?)?
-    var onClick: (() -> Void)?
+    /// 離したときに呼ぶ。修飾キーなしで項目をクリックしたときは、その番号を渡す
+    var onClick: ((Int?) -> Void)?
     /// 今の押下からドラッグが始まった
     var dragged = false
 
@@ -648,7 +861,9 @@ private final class PeekCollectionView: NSCollectionView {
     /// 選択は離したときに決まる
     override func mouseUp(with event: NSEvent) {
         super.mouseUp(with: event)
-        if !dragged, event.clickCount < 2 { onClick?() }
+        guard !dragged, event.clickCount < 2 else { return }
+        let plain = event.modifierFlags.isDisjoint(with: [.command, .shift, .control, .option])
+        onClick?(plain ? indexPathForItem(at: convert(event.locationInWindow, from: nil))?.item : nil)
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -664,4 +879,76 @@ private final class PeekContentView: NSVisualEffectView {
         super.layout()
         onLayout?()
     }
+}
+
+/// ゴミ箱に入れる前の確認。小窓の一覧の上にかぶせる
+private final class PeekConfirmView: NSBox {
+    let message: String
+    var onAnswer: ((Bool) -> Void)?
+    private let suppression = PeekButton(checkboxWithTitle: L("次回から確認しない", "Don’t ask again"), target: nil, action: nil)
+    var suppresses: Bool { suppression.state == .on }
+
+    init(message: String, offersSuppression: Bool) {
+        self.message = message
+        super.init(frame: .zero)
+        boxType = .custom
+        borderWidth = 0
+        contentViewMargins = .zero
+        fillColor = .windowBackgroundColor
+
+        let label = NSTextField(wrappingLabelWithString: message)
+        label.font = .systemFont(ofSize: 12, weight: .semibold)
+        label.alignment = .center
+        label.isSelectable = false
+        // 長いファイル名でも、いちばん小さい窓でボタンが押し出されないように
+        label.maximumNumberOfLines = 4
+        label.cell?.truncatesLastVisibleLine = true
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        let ok = PeekButton(title: L("ゴミ箱に入れる", "Move to Trash"), target: self, action: #selector(confirm))
+        ok.bezelColor = .controlAccentColor
+        ok.toolTip = "Return"
+        let cancel = PeekButton(title: L("キャンセル", "Cancel"), target: self, action: #selector(cancelled))
+        cancel.toolTip = "Esc"
+        suppression.controlSize = .small
+        suppression.font = .systemFont(ofSize: 10)
+
+        let stack = NSStackView(views: [label] + (offersSuppression ? [suppression] : []) + [ok, cancel])
+        stack.orientation = .vertical
+        stack.spacing = 6
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
+            stack.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: 4),
+            stack.widthAnchor.constraint(lessThanOrEqualToConstant: 220),
+            stack.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 8),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
+            label.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            ok.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            cancel.widthAnchor.constraint(equalTo: stack.widthAnchor),
+        ])
+        let wide = stack.widthAnchor.constraint(equalToConstant: 220)
+        // 窓の大きさを保つ力（500）より弱くして、小さい窓を押し広げない
+        wide.priority = NSLayoutConstraint.Priority(490)
+        for b in [ok, cancel, suppression] { b.setContentCompressionResistancePriority(.defaultLow, for: .horizontal) }
+        wide.isActive = true
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    func answer(_ ok: Bool) { onAnswer?(ok) }
+    @objc private func confirm() { answer(true) }
+    @objc private func cancelled() { answer(false) }
+
+    // 下の一覧にクリックや右クリックを通さない
+    override func mouseDown(with event: NSEvent) {}
+    override func menu(for event: NSEvent) -> NSMenu? { nil }
+}
+
+/// 小窓がキーを受けていないときも、1 回のクリックで押せるボタン
+private final class PeekButton: NSButton {
+    override var needsPanelToBecomeKey: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

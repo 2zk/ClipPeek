@@ -65,7 +65,8 @@ final class FolderService {
     func isWatching(_ id: UUID) -> Bool { watchers[id] != nil }
 
     /// 裏で一覧を読んでいる途中か（空のフォルダと見分けるため）
-    func isLoading(_ id: UUID) -> Bool { loading.contains(id) }
+    /// その場で受け取れたときも loading からは少し遅れて外れるので、もう覚えているかも見る
+    func isLoading(_ id: UUID) -> Bool { loading.contains(id) && listCache[id] == nil }
 
     /// 裏で読んだ結果の受け渡し（呼び出し元が待っている間に読み終えたら、その場で受け取る）
     nonisolated private final class ReadBox: @unchecked Sendable {
@@ -319,9 +320,14 @@ final class FolderService {
 
     // MARK: - ゴミ箱
 
+    /// ゴミ箱に入れている途中のファイル。終わるまで取り消しの記録に入らない
+    private(set) var trashing: Set<URL> = []
+
     func trash(_ urls: [URL], completion: @escaping @MainActor (Bool) -> Void) {
+        trashing.formUnion(urls)
         NSWorkspace.shared.recycle(urls) { [weak self] moved, error in
             DispatchQueue.main.async { [weak self] in
+                self?.trashing.subtract(urls)
                 self?.invalidateLists()
                 let batch = moved.map { (trashURL: $0.value, original: $0.key) }
                 if !batch.isEmpty {
@@ -340,6 +346,46 @@ final class FolderService {
         var blocked: [URL] = []
         /// ゴミ箱から消えていたもの
         var gone: [URL] = []
+
+        func showMessage() {
+            var messages: [String] = []
+            if !restored.isEmpty {
+                messages.append(restored.count == 1 ? L("「\(restored[0].lastPathComponent)」を元の場所に戻しました", "Put “\(restored[0].lastPathComponent)” back") : L("\(restored.count) 個のファイルを元の場所に戻しました", "Put \(restored.count) files back"))
+            }
+            if !blocked.isEmpty {
+                messages.append(L("元の場所に同じ名前のファイルがあるため戻せないものがあります（\(blocked.map(\.lastPathComponent).joined(separator: "、"))）。ゴミ箱に残っています", "Some files couldn’t be put back because a file with the same name exists in the original location (\(blocked.map(\.lastPathComponent).joined(separator: ", "))). They remain in the Trash."))
+            }
+            if !gone.isEmpty {
+                messages.append(L("ゴミ箱に見つからないものがありました（\(gone.map(\.lastPathComponent).joined(separator: "、"))）", "Some files weren’t found in the Trash (\(gone.map(\.lastPathComponent).joined(separator: ", ")))"))
+            }
+            HUD.shared.show(messages.isEmpty ? L("戻せるファイルはありません", "No files to put back") : messages.joined(separator: "\n"), duration: messages.count > 1 || !blocked.isEmpty ? 4 : 1.5)
+        }
+    }
+
+    static func trashQuestion(_ urls: [URL]) -> String {
+        urls.count == 1 ? L("「\(urls[0].lastPathComponent)」をゴミ箱に入れます", "Move “\(urls[0].lastPathComponent)” to the Trash?") : L("\(urls.count) 個のファイルをゴミ箱に入れます", "Move \(urls.count) files to the Trash?")
+    }
+
+    /// ゴミ箱に入れる前の確認。offersSuppression は「次回から確認しない」を付けるか
+    static func trashAlert(_ urls: [URL], offersSuppression: Bool) -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = trashQuestion(urls)
+        alert.informativeText = L("履歴から消すのと違い、フォルダの中の実際のファイルが macOS のゴミ箱に移ります。直後なら ⌘Z で元の場所に戻せます。", "Unlike deleting from history, this moves the actual files in the folder to the macOS Trash. You can put them back right away with ⌘Z.")
+        alert.addButton(withTitle: L("ゴミ箱に入れる", "Move to Trash"))
+        alert.addButton(withTitle: L("キャンセル", "Cancel"))
+        if offersSuppression {
+            alert.showsSuppressionButton = true
+            alert.suppressionButton?.title = L("次回から確認しない", "Don’t ask again")
+        }
+        return alert
+    }
+
+    /// ゴミ箱に入れた結果の知らせ。undoKey は ⌘Z を案内するか（キーを受けていない窓では、⌘Z が作業中のアプリに届くので案内しない）
+    static func trashMessage(_ urls: [URL], ok: Bool, undoKey: Bool = true) -> String {
+        guard ok else { return L("ゴミ箱に入れられないファイルがありました", "Some files couldn’t be moved to the Trash") }
+        let what = urls.count == 1 ? L("「\(urls[0].lastPathComponent)」", "“\(urls[0].lastPathComponent)”") : L("\(urls.count) 個のファイル", "\(urls.count) files")
+        guard undoKey else { return L("\(what)をゴミ箱に入れました", "Moved \(what) to the Trash") }
+        return L("\(what)をゴミ箱に入れました（⌘Z で戻せます）", "Moved \(what) to the Trash (⌘Z to undo)")
     }
 
     /// 直前に ClipPeek でゴミ箱に入れた 1 回分だけを元の場所に戻す。それより古い分には手を付けない

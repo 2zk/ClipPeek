@@ -18,7 +18,7 @@ final class GridCell: NSCollectionViewItem {
     private let nameLabel2 = NSTextField(labelWithString: "")
     private var singleLine: NSLayoutConstraint!
     var onDoubleClick: (() -> Void)?
-    /// 窓がキーを持っていないときも、最初のクリックやドラッグをそのまま受ける（フォルダの小窓だけ）
+    /// 窓がキーを持っていないときも、最初のクリックやドラッグをそのまま受ける（フォルダ常時表示の小窓だけ）
     var takesFirstClick = false
     private var shownPath: String?
 

@@ -163,21 +163,12 @@ extension PanelController {
         let go = { [weak self] in
             FolderService.shared.trash(urls) { ok in
                 guard let self else { return }
-                let what = urls.count == 1 ? L("「\(urls[0].lastPathComponent)」", "“\(urls[0].lastPathComponent)”") : L("\(urls.count) 個のファイル", "\(urls.count) files")
-                HUD.shared.show(ok ? L("\(what)をゴミ箱に入れました（⌘Z で戻せます）", "Moved \(what) to the Trash (⌘Z to undo)") : L("ゴミ箱に入れられないファイルがありました", "Some files couldn’t be moved to the Trash"), duration: 2)
+                HUD.shared.show(FolderService.trashMessage(urls, ok: ok), duration: 2)
                 self.reloadKeepingPosition(near: firstIndex)
             }
         }
         guard alwaysConfirm || model.settings.confirmTrash else { go(); return }
-        let alert = NSAlert()
-        alert.messageText = urls.count == 1 ? L("「\(urls[0].lastPathComponent)」をゴミ箱に入れます", "Move “\(urls[0].lastPathComponent)” to the Trash?") : L("\(urls.count) 個のファイルをゴミ箱に入れます", "Move \(urls.count) files to the Trash?")
-        alert.informativeText = L("履歴から消すのと違い、フォルダの中の実際のファイルが macOS のゴミ箱に移ります。直後なら ⌘Z で元の場所に戻せます。", "Unlike deleting from history, this moves the actual files in the folder to the macOS Trash. You can put them back right away with ⌘Z.")
-        alert.addButton(withTitle: L("ゴミ箱に入れる", "Move to Trash"))
-        alert.addButton(withTitle: L("キャンセル", "Cancel"))
-        if !alwaysConfirm {
-            alert.showsSuppressionButton = true
-            alert.suppressionButton?.title = L("次回から確認しない", "Don’t ask again")
-        }
+        let alert = FolderService.trashAlert(urls, offersSuppression: !alwaysConfirm)
         runSheet(alert) { resp in
             guard resp == .alertFirstButtonReturn else { return }
             if !alwaysConfirm, alert.suppressionButton?.state == .on {
@@ -231,9 +222,7 @@ extension PanelController {
 
     func undoTrash() {
         let r = FolderService.shared.undoTrash()
-        var messages: [String] = []
         if !r.restored.isEmpty {
-            messages.append(r.restored.count == 1 ? L("「\(r.restored[0].lastPathComponent)」を元の場所に戻しました", "Put “\(r.restored[0].lastPathComponent)” back") : L("\(r.restored.count) 個のファイルを元の場所に戻しました", "Put \(r.restored.count) files back"))
             // 戻したファイルのフォルダタブを開く
             let dir = r.restored[0].deletingLastPathComponent().path
             if let f = model.settings.folders.first(where: { $0.isAt(dir) }),
@@ -243,13 +232,7 @@ extension PanelController {
             selectionOrder = r.restored.map(\.path)
             reload(selectFirst: false)
         }
-        if !r.blocked.isEmpty {
-            messages.append(L("元の場所に同じ名前のファイルがあるため戻せないものがあります（\(r.blocked.map(\.lastPathComponent).joined(separator: "、"))）。ゴミ箱に残っています", "Some files couldn’t be put back because a file with the same name exists in the original location (\(r.blocked.map(\.lastPathComponent).joined(separator: ", "))). They remain in the Trash."))
-        }
-        if !r.gone.isEmpty {
-            messages.append(L("ゴミ箱に見つからないものがありました（\(r.gone.map(\.lastPathComponent).joined(separator: "、"))）", "Some files weren’t found in the Trash (\(r.gone.map(\.lastPathComponent).joined(separator: ", ")))"))
-        }
-        HUD.shared.show(messages.isEmpty ? L("戻せるファイルはありません", "No files to put back") : messages.joined(separator: "\n"), duration: messages.count > 1 || !r.blocked.isEmpty ? 4 : 1.5)
+        r.showMessage()
     }
 
     func renameFile(_ f: FolderEntry) {

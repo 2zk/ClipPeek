@@ -116,6 +116,14 @@ public struct UndoJournal: Sendable {
     /// まだ取り消していない、いちばん新しい操作の通し番号
     public var newestSerial: Int? { serials.last }
 
+    /// その種類のうち、いちばん新しい記録を 1 つ捨てる（フォルダ常時表示で、ゴミ箱だけを取り消したとき）。
+    /// 残すと、パネルの ⌘Z が、後で消した履歴より先に古いゴミ箱を戻してしまう
+    public mutating func removeNewest(_ kind: Kind) {
+        guard let i = entries.lastIndex(of: kind) else { return }
+        entries.remove(at: i)
+        serials.remove(at: i)
+    }
+
     /// 次に取り消す操作を取り出す。期限切れなどで、もう取り消せない操作は読み飛ばして捨てる
     public mutating func popNext(canUndo: (Kind) -> Bool) -> Kind? {
         while let last = entries.popLast() {

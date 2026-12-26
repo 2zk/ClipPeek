@@ -1,7 +1,7 @@
 import XCTest
 @testable import ClipPeekCore
 
-/// フォルダの小窓の判定
+/// フォルダ常時表示の判定
 final class FolderPeekTests: XCTestCase {
     private let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
     private let second = CGRect(x: 1440, y: 0, width: 1920, height: 1080)
@@ -29,6 +29,32 @@ final class FolderPeekTests: XCTestCase {
         XCTAssertEqual(FolderPeekLogic.itemSize(side: 800).height, 642)
         XCTAssertEqual(FolderPeekLogic.thumbnailSide(168), 192)
         XCTAssertEqual(FolderPeekLogic.thumbnailSide(192), 192)
+    }
+
+    func testFoldersFollowTabOrderAndWrapAround() {
+        let a = RegisteredFolder(name: "a", path: "/a"), b = RegisteredFolder(name: "b", path: "/b"), c = RegisteredFolder(name: "c", path: "/c")
+        let sorted = FolderPeekLogic.ordered([a, b, c], tabOrder: ["folder:" + c.id.uuidString, "text", "folder:" + a.id.uuidString])
+        XCTAssertEqual(sorted, [c, a, b])
+        XCTAssertEqual(FolderPeekLogic.next(after: c.id, by: 1, in: sorted), a.id)
+        XCTAssertEqual(FolderPeekLogic.next(after: b.id, by: 1, in: sorted), c.id)
+        XCTAssertEqual(FolderPeekLogic.next(after: c.id, by: -1, in: sorted), b.id)
+        XCTAssertEqual(FolderPeekLogic.next(after: nil, by: 1, in: sorted), c.id)
+        XCTAssertNil(FolderPeekLogic.next(after: a.id, by: 1, in: [a]))
+    }
+
+    func testShiftArrowExtendsAndShrinksSelection() {
+        var r = FolderPeekLogic.extended([1], from: 1, by: 1, count: 4)
+        XCTAssertEqual(r?.selection, [1, 2])
+        XCTAssertEqual(r?.cursor, 2)
+        r = FolderPeekLogic.extended([1, 2], from: 2, by: -1, count: 4)
+        XCTAssertEqual(r?.selection, [1])
+        XCTAssertEqual(r?.cursor, 1)
+        // 端では変わらない
+        XCTAssertEqual(FolderPeekLogic.extended([3], from: 3, by: 1, count: 4)?.selection, [3])
+        // 起点がないときは、選んだ範囲の端から
+        XCTAssertEqual(FolderPeekLogic.extended([0, 1, 2], from: nil, by: 1, count: 4)?.selection, [0, 1, 2, 3])
+        XCTAssertEqual(FolderPeekLogic.extended([], from: nil, by: 1, count: 4)?.selection, [0])
+        XCTAssertNil(FolderPeekLogic.extended([], from: nil, by: 1, count: 0))
     }
 
     func testArrowKeysStopAtEnds() {

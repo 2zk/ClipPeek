@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-/// フォルダの小窓（フォルダの中身を小さく出し続ける窓）の判定
+/// フォルダ常時表示（フォルダの中身を小さく出し続ける窓）の判定
 public enum FolderPeekLogic {
     public static let minimumSize = CGSize(width: 140, height: 160)
     public static let defaultSize = CGSize(width: 180, height: 480)
@@ -18,6 +18,27 @@ public enum FolderPeekLogic {
     /// 出すフォルダ。前に選んだもの、なければスクリーンショットの保存先、それも登録していなければ先頭
     public static func folder(saved: UUID?, screenshotPath: String, in folders: [RegisteredFolder]) -> RegisteredFolder? {
         folders.first { $0.id == saved } ?? folders.first { $0.isAt(screenshotPath) } ?? folders.first
+    }
+
+    /// フォルダの並び。設定で決めたタブの順にし、パネルで隠しているフォルダも含める（常時表示だけで見るフォルダがありうるため）
+    public static func ordered(_ folders: [RegisteredFolder], tabOrder: [String]) -> [RegisteredFolder] {
+        func key(_ f: RegisteredFolder) -> String { "folder:" + f.id.uuidString }
+        return TabLayout.ordered(available: folders.map(key), order: tabOrder).compactMap { k in folders.first { key($0) == k } }
+    }
+
+    /// ⌃Tab で移る先。端まで来たら反対の端へ回る。ほかにフォルダがなければ nil
+    public static func next(after current: UUID?, by delta: Int, in folders: [RegisteredFolder]) -> UUID? {
+        guard folders.count > 1 else { return nil }
+        guard let i = folders.firstIndex(where: { $0.id == current }) else { return folders[0].id }
+        return folders[((i + delta) % folders.count + folders.count) % folders.count].id
+    }
+
+    /// ⇧矢印で選択を広げる・縮める。動いた先がもう選ばれていれば、元の項目を外す（パネルと同じ）
+    public static func extended(_ selection: Set<Int>, from cursor: Int?, by delta: Int, count: Int) -> (selection: Set<Int>, cursor: Int)? {
+        let from = cursor ?? (delta > 0 ? selection.max() : selection.min())
+        guard let to = moved(from: from, by: delta, count: count) else { return nil }
+        guard let from, from != to else { return (selection.union([to]), to) }
+        return (selection.contains(to) ? selection.subtracting([from]) : selection.union([to]), to)
     }
 
     /// サムネイル 1 つの幅。1 列にして窓の幅に合わせる

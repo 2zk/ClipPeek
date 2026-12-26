@@ -9,10 +9,21 @@ final class KeyPanel: NSPanel {
     /// true を返したキーはパネルの操作として使い、検索欄には渡さない
     var keyHandler: ((NSEvent) -> Bool)?
 
-    /// キーを受けてよいか。フォルダの小窓は、クリックされたときだけ true にする
+    /// キーを受けてよいか。フォルダ常時表示の小窓は、クリックされたときだけ true にする
     /// （出し続けるので、ほかの窓を閉じたときに macOS が次のキーの窓として選ばないように）
     var acceptsKey = true
-    override var canBecomeKey: Bool { acceptsKey }
+    override var canBecomeKey: Bool { acceptsKey && !Self.yieldingKey }
+
+    /// 窓を隠してキーを作業中のアプリに返している間か。
+    /// macOS は隠した窓の代わりに、ClipPeek のほかの窓（固定ウィンドウなど）へキーを渡そうとするので、その間は受けない
+    private static var yieldingKey = false
+
+    /// 隠して、キーを作業中のアプリに返す
+    func orderOutYieldingKey() {
+        Self.yieldingKey = true
+        defer { Self.yieldingKey = false }
+        orderOut(nil)
+    }
     override var canBecomeMain: Bool { false }
 
     /// 日本語入力の変換中か。変換中はどのキーも日本語入力の操作に使う（SPEC 4.2、12.2）。

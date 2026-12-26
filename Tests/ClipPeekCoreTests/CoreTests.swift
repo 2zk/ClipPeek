@@ -1269,6 +1269,20 @@ final class PanelLogicTests: XCTestCase {
         XCTAssertEqual(j.entries.count, UndoJournal.limit)
     }
 
+    func testUndoJournalRemovesNewestOfKind() {
+        var j = UndoJournal()
+        j.record(.fileTrash)
+        j.record(.fileTrash)
+        j.record(.historyDelete)
+        j.removeNewest(.fileTrash)
+        XCTAssertEqual(j.entries, [.fileTrash, .historyDelete])
+        XCTAssertEqual(j.newestSerial, 3)
+        XCTAssertEqual(j.popNext { _ in true }, .historyDelete)
+        XCTAssertEqual(j.newestSerial, 1)
+        j.removeNewest(.historyDelete)
+        XCTAssertEqual(j.entries, [.fileTrash])
+    }
+
     func testHistoryUndoWindow() {
         let store = HistoryStore()
         let now = Date()
