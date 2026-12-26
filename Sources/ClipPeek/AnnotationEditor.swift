@@ -28,12 +28,12 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     private(set) var baseImage: CGImage?
     /// 元の画像のデータ（編集前の画像として残すため）
     private var baseData: Data?
-    private var origin = AnnotationOrigin.freshCapture(appName: nil)
+    private var origin = AnnotationOrigin.freshCapture(fileURL: nil)
     /// パネルから開いたときの貼り付け先（⌘Return で貼る）
     private var pasteTarget: NSRunningApplication?
     private var history = AnnotationHistory()
-    /// 最後に書き出した中身（書き出していない編集があるかを見分ける）
-    private var exportedDoc: AnnotationDocument?
+    /// どこまで書き出したか（書き出していない編集があるかを見分ける）
+    private var saveState = AnnotationSaveState(opened: AnnotationDocument(baseSize: .zero), isKept: true)
     private var lastOutput: (png: Data, image: CGImage)?
     private var escArmed = false
     /// 道具や画像を載せる面。枠の色を付けるときは、窓の背景（枠の色）が周りに見えるよう内側に寄せる（SPEC 9 章）
@@ -192,7 +192,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         let copyButton = NSButton(title: L("コピー", "Copy"), target: self, action: #selector(copyAction))
         copyButton.toolTip = L("編集後の画像をコピー（⌘C）", "Copy the edited image (⌘C)")
         let saveButton = NSButton(title: L("保存", "Save"), target: self, action: #selector(saveAction))
-        saveButton.toolTip = L("保存（⌘S）", "Save (⌘S)")
+        saveButton.toolTip = L("編集後の画像を、元のファイルとは別に保存（⌘S）", "Save the edited image as a separate file (⌘S)")
         primaryButton.target = self
         primaryButton.action = #selector(primaryAction)
         primaryButton.keyEquivalent = ""
@@ -269,9 +269,10 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         open(data: png, origin: .capture(itemID: itemID, fileURL: fileURL), target: nil, document: nil)
     }
 
-    /// 撮影直後に開く（撮影後の動き「注釈エディタを開く」）。書き出すまで、どこにも残さない
-    func openFreshCapture(png: Data, appName: String?) {
-        open(data: png, origin: .freshCapture(appName: appName), target: nil, document: nil)
+    /// 撮影直後に開く（撮影後の動き「注釈エディタを開く」）。fileURL は撮ったままを保存したファイル（保存していなければ nil）。
+    /// クリップボードと履歴には、書き出すまで入れない
+    func openFreshCapture(png: Data, fileURL: URL?) {
+        open(data: png, origin: .freshCapture(fileURL: fileURL), target: nil, document: nil)
     }
 
     /// 画像タブの項目を開く。注釈を残している項目は、注釈を直せる状態で開く
@@ -288,7 +289,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
             HUD.shared.show(L("画像を読めませんでした", "Couldn't read the image"))
             return
         }
-        // ClipPeek で撮った画像は、保存したファイルと履歴の項目を書き換える。それ以外は元を変えない（SPEC 9.2）
+        // ClipPeek で撮った画像は、履歴の項目を書き換える。それ以外は元を変えない（SPEC 9.2）
         let ownCapture = item.kind == .image && item.sourceBundleID == Bundle.main.bundleIdentifier && item.editedFrom == nil
             && item.isScreenshot && item.annotationsFinalized != true
         let origin: AnnotationOrigin = ownCapture
@@ -335,7 +336,9 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         d.baseSize = CGSize(width: image.width, height: image.height)
         doc = d
         history = AnnotationHistory()
-        if case .freshCapture = origin { exportedDoc = nil } else { exportedDoc = d }
+        // 撮影直後でファイルにも残っていない画像は、何も描いていなくても、閉じる前に知らせる
+        let isKept = if case .freshCapture(nil) = origin { false } else { true }
+        saveState = AnnotationSaveState(opened: d, isKept: isKept)
         lastOutput = nil
         escArmed = false
         let s = model.settings
@@ -365,7 +368,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
 
     // MARK: - 編集
 
-    var isDirty: Bool { exportedDoc != doc }
+    var isDirty: Bool { saveState.isDirty(doc) }
 
     /// 中身を変える。record が true なら、取り消せるように前の姿を積む
     func change(record: Bool = true, _ body: (inout AnnotationDocument) -> Void) {
@@ -568,10 +571,11 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
 
     // MARK: - 書き出し（SPEC 9.2）
 
-    /// 編集後の画像を作り、9.2 の決まりどおり、保存先のファイル・履歴・クリップボードに反映する
+    /// 編集後の画像を作り、9.2 の決まりどおり、履歴とクリップボードに反映する。ファイルには書かない（書くのは ⌘S だけ）
     func commit() -> (png: Data, image: CGImage)? {
         canvas.finishText(commit: true)
-        if let lastOutput, exportedDoc == doc { return lastOutput }
+        if let lastOutput, !isDirty { return lastOutput }
+        if let untouched = commitUntouched() { return untouched }
         guard let base = canvas.rotatedBase ?? baseImage.map({ AnnotationRenderer.rotated($0, turns: doc.quarterTurns) }),
               let out = AnnotationRenderer.render(doc, rotatedBase: base),
               let png = ImageCodec.encode(out, type: .png, dpi: 72 * doc.effectiveScale) else {
@@ -581,16 +585,15 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         let size = CGSize(width: out.width, height: out.height)
         let docJSON = (try? JSONEncoder().encode(doc)) ?? Data()
         switch origin {
-        case .freshCapture(let appName):
-            // 撮影後の動き「注釈エディタを開く」: ここで初めて、クリップボード・保存・履歴に入れる（SPEC 8.2）
-            let r = ScreenshotOutput.deliverEdited(out, png: png, scale: doc.effectiveScale, appName: appName)
-            if let id = r.itemID, let baseData {
+        case .freshCapture(let fileURL):
+            // 撮影後の動き「注釈エディタを開く」: ここで初めて、クリップボードと履歴に入れる（SPEC 8.2）
+            let itemID = ScreenshotOutput.deliverEdited(out, png: png, fileURL: fileURL)
+            if let id = itemID, let baseData {
                 // 履歴に入れたのは編集後の画像なので、編集前の画像は撮ったときのデータから残す
                 model.replaceImage(itemID: id, png: png, pixelSize: size, original: baseData, document: docJSON, currentIsOriginal: false)
             }
-            origin = .capture(itemID: r.itemID, fileURL: r.fileURL)
-        case .capture(let itemID, let fileURL):
-            if let fileURL { overwrite(fileURL, image: out, png: png) }
+            origin = .capture(itemID: itemID, fileURL: fileURL)
+        case .capture(let itemID, _):
             // 入れ替える前の画像（撮ったままの画像と、前回書き出した画像）。クリップボードに残っていれば入れ替える
             var previous: Set<String> = []
             if let baseData { previous.insert(ClipItem.imageHash(baseData)) }
@@ -606,67 +609,91 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
                 model.upsertEditedImage(key: key, png: png, pixelSize: size, original: baseData, document: docJSON)
             }
         }
-        exportedDoc = doc
+        saveState.didExport(doc)
         escArmed = false
         lastOutput = (png, out)
         return (png, out)
     }
 
-    /// 保存したスクリーンショットのファイルを、編集後の画像で上書きする
-    private func overwrite(_ url: URL, image: CGImage, png: Data) {
-        let ext = url.pathExtension.lowercased()
-        let data: Data?
-        if ext == "jpg" || ext == "jpeg" {
-            data = ImageCodec.encode(image, type: .jpeg, dpi: 72 * doc.effectiveScale)
-        } else {
-            data = png
+    /// ClipPeek で撮った画像を、何も編集せずに書き出すとき: 撮ったままの画像を渡し、履歴の項目は置き換えない
+    /// （空の注釈や、編集前の画像の写しを作らないため）。当てはまらなければ nil
+    private func commitUntouched() -> (png: Data, image: CGImage)? {
+        // PNG でない元の画像（ほかのアプリの画像を直した項目など）は、ふつうに書き出して PNG にする
+        guard saveState.isUntouched(doc), let baseData, let baseImage, baseData.starts(with: [0x89, 0x50, 0x4E, 0x47]) else { return nil }
+        switch origin {
+        case .freshCapture(let fileURL):
+            origin = .capture(itemID: ScreenshotOutput.deliverEdited(baseImage, png: baseData, fileURL: fileURL), fileURL: fileURL)
+        case .capture:
+            break
+        case .historyImage, .file:
+            return nil
         }
-        guard let data else { return }
-        do {
-            try data.write(to: url, options: .atomic)
-        } catch {
-            HUD.shared.show(L("保存したファイルを書き換えられませんでした（\(error.localizedDescription)）", "Couldn't overwrite the saved file (\(error.localizedDescription))"), duration: 4)
-        }
+        saveState.didDeliverUntouched(doc)
+        escArmed = false
+        return (baseData, baseImage)
     }
 
     @objc func copyAction() {
         guard let out = commit() else { return }
         let change = ClipboardMonitor.shared.writeOwnImage(out.png)
-        if case .capture(let id?, _) = origin { model.noteRecorded(changeCount: change, itemID: id) }
-        HUD.shared.show(L("編集後の画像をコピーしました", "Copied the edited image"), duration: 1.2)
+        var message = L("編集後の画像をコピーしました", "Copied the edited image"), duration = 1.2
+        if case .capture(let itemID, let fileURL) = origin {
+            if let itemID { model.noteRecorded(changeCount: change, itemID: itemID) }
+            // 塗りつぶした画像もファイルに反映されたと思わないように
+            if saveState.isUntouched(doc) {
+                message = L("画像をコピーしました", "Copied the image")
+            } else if fileURL != nil, !saveState.isSaved(doc) {
+                message = L("編集後の画像をコピーしました（ファイルは撮ったままです。⌘S で別に保存）", "Copied the edited image (the file is unchanged; press ⌘S to save a copy)")
+                duration = 2
+            }
+        }
+        HUD.shared.show(message, duration: duration)
     }
 
     @objc func saveAction() {
         guard let out = commit() else { return }
-        switch origin {
-        case .capture(_, let fileURL?):
-            HUD.shared.show(L("「\(fileURL.lastPathComponent)」に保存しました", "Saved to “\(fileURL.lastPathComponent)”"), duration: 1.5)
-        case .file(let url, _):
-            // フォルダの画像は「元の名前-edited.png」として隣に保存する（上書きしない）
-            let dir = url.deletingLastPathComponent()
-            let base = (AnnotationOrigin.editedFileName(for: url) as NSString).deletingPathExtension
-            let name = ScreenshotNaming.uniqueFileName(base: base, ext: "png") { FileManager.default.fileExists(atPath: dir.appendingPathComponent($0).path) }
-            let dest = dir.appendingPathComponent(name)
-            do {
-                try out.png.write(to: dest, options: .withoutOverwriting)
-                HUD.shared.show(L("「\(name)」として保存しました", "Saved as “\(name)”"), duration: 1.5)
-            } catch {
-                HUD.shared.show(L("保存できませんでした（\(error.localizedDescription)）", "Couldn't save (\(error.localizedDescription))"), duration: 4)
-            }
-        default:
-            // ファイルのない画像は、スクリーンショットの保存先に保存する
-            do {
+        do {
+            switch origin {
+            case .capture(let itemID, let fileURL):
+                try saveCapture(out, itemID: itemID, fileURL: fileURL)
+            case .file(let url, _):
+                // フォルダの画像は「元の名前-edited.png」として隣に保存する（上書きしない）
+                let dest = try ScreenshotOutput.saveEdited(png: out.png, beside: url)
+                HUD.shared.show(L("「\(dest.lastPathComponent)」として保存しました", "Saved as “\(dest.lastPathComponent)”"), duration: 1.5)
+            case .historyImage, .freshCapture:
+                // ファイルのない画像は、スクリーンショットの保存先に保存する
                 let url = try ScreenshotOutput.saveEdited(out.image, png: out.png, scale: doc.effectiveScale)
-                if case .capture(let id?, nil) = origin, var item = model.history.item(id: id) {
-                    item.screenshotPath = url.path
-                    model.history.update(item)
-                    model.historyDidChange()
-                    origin = .capture(itemID: id, fileURL: url)
-                }
                 HUD.shared.show(L("「\(url.lastPathComponent)」に保存しました", "Saved to “\(url.lastPathComponent)”"), duration: 1.5)
-            } catch {
-                HUD.shared.show(L("保存できませんでした（\(error.localizedDescription)）", "Couldn't save (\(error.localizedDescription))"), duration: 4)
             }
+        } catch {
+            HUD.shared.show(L("保存できませんでした（\(error.localizedDescription)）", "Couldn't save (\(error.localizedDescription))"), duration: 4)
+        }
+    }
+
+    /// ClipPeek で撮った画像を保存する。撮ったファイルは変えず、隣に「元の名前-edited.png」を作る（SPEC 9.2）。
+    /// 続けて保存したときは、この画面で作ったファイルを更新する
+    private func saveCapture(_ out: (png: Data, image: CGImage), itemID: UUID?, fileURL: URL?) throws {
+        let fm = FileManager.default
+        if saveState.isUntouched(doc), saveState.savedURL == nil, let fileURL, fm.fileExists(atPath: fileURL.path) {
+            HUD.shared.show(L("編集していないため、撮ったときの「\(fileURL.lastPathComponent)」のままです", "No edits to save. The original is “\(fileURL.lastPathComponent)”"), duration: 2)
+            return
+        }
+        func folderExists(_ url: URL) -> Bool { fm.fileExists(atPath: url.deletingLastPathComponent().path) }
+        do {
+            let url: URL
+            if let saved = saveState.savedURL, folderExists(saved) {
+                try out.png.write(to: saved, options: .atomic)
+                url = saved
+            } else if let fileURL, folderExists(fileURL) {
+                url = try ScreenshotOutput.saveEdited(png: out.png, beside: fileURL)
+            } else {
+                url = try ScreenshotOutput.saveEdited(out.image, png: out.png, scale: doc.effectiveScale)
+            }
+            saveState.didSave(doc, to: url)
+            HUD.shared.show(L("「\(url.lastPathComponent)」に保存しました", "Saved to “\(url.lastPathComponent)”"), duration: 1.5)
+        } catch {
+            saveState.saveFailed(isInHistory: itemID.flatMap(model.history.item(id:)) != nil)
+            throw error
         }
     }
 

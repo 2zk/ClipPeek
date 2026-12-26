@@ -10,14 +10,14 @@ enum ScreenshotOutput {
     /// 縮小と画像の書き出しを行う裏のキュー（撮った順に終わるよう、1 本にする）
     private static let encodeQueue = DispatchQueue(label: "ClipPeek.screenshotEncode", qos: .userInitiated)
 
-    /// クリップボードに入れる・保存する・履歴に残すを、設定に従って同時に行う
+    /// クリップボードに入れる・保存する・履歴に残すを、設定に従って行う
     static func deliver(_ captured: CGImage, scale: CGFloat, screen: NSScreen, appName: String?) {
         let s = AppModel.shared.settings.screenshot
         // 音と光は撮った瞬間に出す（書き出しを待つと遅れて聞こえる）
         if s.shutterSound { NSSound(contentsOfFile: shutterPath, byReference: true)?.play() }
         if s.flashScreen { flash(screen) }
         // 縮小と PNG・JPEG への書き出しは裏で行う（5K の画面全体では数百 ms かかり、その間パネルやメニューが止まるため）
-        let saveJPEG = s.afterCapture != .editor && s.saveToFolder && s.format == .jpeg
+        let saveJPEG = s.saveToFolder && s.format == .jpeg
         nonisolated(unsafe) let screen = screen // 裏では触らず、メインに戻ってから使う
         encodeQueue.async {
             let small = s.resolution == .points && scale > 1 ? ImageCodec.resample(captured, factor: 1 / scale) : nil
@@ -36,47 +36,53 @@ enum ScreenshotOutput {
         }
     }
 
-    /// 書き出した後（メインスレッド）: 注釈エディタを開くか、クリップボード・保存・履歴に入れてサムネイルを出す
+    /// 書き出した後（メインスレッド）: ファイルに保存し、注釈エディタを開くか、クリップボードと履歴に入れてサムネイルを出す
     private static func finish(_ image: CGImage, png: Data, jpeg: Data?, dpiScale: CGFloat, screen: NSScreen, appName: String?, settings s: ScreenshotSettings) {
-        // 撮影後の動き「注釈エディタを開く」: ここではどこにも残さず、書き出したときに編集後の画像で残す（SPEC 8.2）
+        // ファイルには、撮影後の動きにかかわらず、撮ったままをすぐに保存する（SPEC 8.2）
+        var fileURL: URL?, saveError: String?
+        if s.saveToFolder {
+            do {
+                fileURL = try save(image, png: png, jpeg: jpeg, dpiScale: dpiScale, settings: s, appName: appName)
+            } catch {
+                saveError = error.localizedDescription
+            }
+        }
+        // 撮影後の動き「注釈エディタを開く」: クリップボードと履歴には、エディタで書き出したときに編集後の画像を入れる
         if s.afterCapture == .editor {
-            AnnotationEditorController.shared.openFreshCapture(png: png, appName: appName)
+            if let saveError {
+                HUD.shared.show(L("保存できませんでした（\(saveError)）。注釈エディタの ⌘S でもう一度保存できます", "Couldn't save (\(saveError)). Press ⌘S in the annotation editor to try again."), duration: 5)
+            }
+            AnnotationEditorController.shared.openFreshCapture(png: png, fileURL: fileURL)
             return
         }
+        let stored = store(image, png: png, fileURL: fileURL)
 
-        let stored = store(image, png: png, jpeg: jpeg, dpiScale: dpiScale, appName: appName)
-
-        if let saveError = stored.saveError {
+        if let saveError {
             let rest = s.copyToClipboard ? L("画像はクリップボードに入れました。", " The image was copied to the clipboard.") : ""
             HUD.shared.show(L("保存できませんでした（\(saveError)）。\(rest)", "Couldn't save (\(saveError)).\(rest)"), duration: 5)
         }
         if s.afterCapture == .thumbnail {
             let size = NSSize(width: CGFloat(image.width) / dpiScale, height: CGFloat(image.height) / dpiScale)
             let shown = NSImage(cgImage: image, size: size)
-            ThumbnailStack.shared.add(Thumbnail(image: shown, png: png, fileURL: stored.fileURL, historyID: stored.newItemID, editID: stored.itemID), on: screen)
+            ThumbnailStack.shared.add(Thumbnail(image: shown, png: png, fileURL: fileURL, historyID: stored.newItemID, editID: stored.itemID), on: screen)
         }
     }
 
-    /// 撮影直後に開いた注釈エディタで、初めて書き出したとき: 編集後の画像で、クリップボード・保存・履歴を行う（SPEC 8.2）
-    static func deliverEdited(_ image: CGImage, png: Data, scale: CGFloat, appName: String?) -> (itemID: UUID?, fileURL: URL?) {
-        let stored = store(image, png: png, dpiScale: scale, appName: appName)
-        if let saveError = stored.saveError {
-            HUD.shared.show(L("保存できませんでした（\(saveError)）", "Couldn't save (\(saveError))"), duration: 5)
-        }
-        return (stored.itemID, stored.fileURL)
+    /// 撮影直後に開いた注釈エディタで、初めて書き出したとき: 書き出した画像を、設定に従ってクリップボードと履歴に入れる（SPEC 8.2）。
+    /// fileURL は撮ったままを保存したファイル。ここではファイルを作らず、書き換えもしない
+    static func deliverEdited(_ image: CGImage, png: Data, fileURL: URL?) -> UUID? {
+        store(image, png: png, fileURL: fileURL).itemID
     }
 
     private struct Stored {
-        var fileURL: URL?
-        var saveError: String?
         /// この撮影で新しく入った履歴の項目。サムネイルの「削除」で消してよいのは、この項目だけ
         var newItemID: UUID?
         /// 注釈エディタで直す項目（同じ画像がすでに履歴にあったときは、その項目）
         var itemID: UUID?
     }
 
-    /// クリップボードに入れる・保存する・履歴に残すを、設定に従って行う
-    private static func store(_ image: CGImage, png: Data, jpeg: Data? = nil, dpiScale: CGFloat, appName: String?) -> Stored {
+    /// クリップボードに入れる・履歴に残すを、設定に従って行う。fileURL は、撮ったままを保存したファイル
+    private static func store(_ image: CGImage, png: Data, fileURL: URL?) -> Stored {
         let s = AppModel.shared.settings.screenshot
         let model = AppModel.shared
         var stored = Stored()
@@ -84,26 +90,19 @@ enum ScreenshotOutput {
         if s.copyToClipboard {
             changeCount = ClipboardMonitor.shared.writeOwnImage(png)
         }
-        if s.saveToFolder {
-            do {
-                stored.fileURL = try save(image, png: png, jpeg: jpeg, dpiScale: dpiScale, settings: s, appName: appName)
-            } catch {
-                stored.saveError = error.localizedDescription
-            }
-        }
         guard s.addToHistory, png.count <= model.settings.maxImageBytes else { return stored }
         // 同じ画像がすでに履歴（ピン留めを含む）にあったときは、それをサムネイルの「削除」で消さない
         let hash = ClipItem.imageHash(png)
         let existed = model.history.items.contains { $0.contentHash == hash }
         var item = ClipItem.image(png: png, width: image.width, height: image.height,
                                   sourceBundleID: Bundle.main.bundleIdentifier, sourceAppName: ClipItem.screenshotSourceName)
-        // 注釈を書き出すときに上書きするため、保存したファイルを覚えておく（SPEC 9.2）
-        item.screenshotPath = stored.fileURL?.path
+        // 注釈を付けた画像を隣に保存できるよう、撮ったファイルを覚えておく（SPEC 9.2）
+        item.screenshotPath = fileURL?.path
         guard let id = model.add(item, imageData: png, changeCount: changeCount) else { return stored }
         if !existed { stored.newItemID = id }
         stored.itemID = id
-        // 同じ画像がすでにあったときも、今回保存したファイルを、注釈を書き出すときの上書き先にする
-        if existed, let url = stored.fileURL, var existing = model.history.item(id: id), existing.kind == .image {
+        // 同じ画像がすでにあったときも、今回保存したファイルを、撮ったファイルとして覚える
+        if existed, let url = fileURL, var existing = model.history.item(id: id), existing.kind == .image {
             existing.screenshotPath = url.path
             model.history.update(existing)
             model.historyDidChange()
@@ -116,6 +115,13 @@ enum ScreenshotOutput {
         var s = AppModel.shared.settings.screenshot
         s.format = .png
         return try save(image, png: png, dpiScale: scale, settings: s, appName: "edited")
+    }
+
+    /// ファイルのある画像を直して保存するとき: 元のファイルを変えず、隣に「元の名前-edited.png」として保存する。
+    /// 同じ名前があるときは番号を付け、ほかのファイルを上書きしない（SPEC 9.2）
+    static func saveEdited(png: Data, beside original: URL) throws -> URL {
+        let base = (AnnotationOrigin.editedFileName(for: original) as NSString).deletingPathExtension
+        return try writeNew(png, base: base, ext: "png", in: original.deletingLastPathComponent())
     }
 
     /// jpeg: 裏で書き出しておいた JPEG（なければここで書き出す）
@@ -134,7 +140,12 @@ enum ScreenshotOutput {
             guard let jpeg = jpeg ?? ImageCodec.encode(image, type: .jpeg, dpi: 72 * dpiScale) else { throw CocoaError(.fileWriteUnknown) }
             data = jpeg
         }
-        // 同じ名前のファイルがあるときは番号を付ける。書く直前に別のファイルができたときも上書きしない
+        return try writeNew(data, base: base, ext: ext, in: dir)
+    }
+
+    /// 新しいファイルに書く。同じ名前のファイルがあるときは番号を付ける。書く直前に別のファイルができたときも上書きしない
+    private static func writeNew(_ data: Data, base: String, ext: String, in dir: URL) throws -> URL {
+        let fm = FileManager.default
         for _ in 0..<5 {
             let name = ScreenshotNaming.uniqueFileName(base: base, ext: ext) { fm.fileExists(atPath: dir.appendingPathComponent($0).path) }
             let url = dir.appendingPathComponent(name)

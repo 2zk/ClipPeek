@@ -162,6 +162,9 @@ public struct AnnotationDocument: Codable, Equatable, Sendable {
         return r.isNull || r.width < 1 || r.height < 1 ? full : r
     }
 
+    /// 何も書き込んでおらず、回しても切り抜いてもいない（元の画像のまま）
+    public var isPristine: Bool { annotations.isEmpty && quarterTurns == 0 && crop == nil }
+
     /// 次に置く番号
     public var nextNumber: Int {
         (annotations.compactMap(\.number).max() ?? 0) + 1
@@ -306,18 +309,67 @@ public struct AnnotationHistory: Sendable {
     }
 }
 
+/// 注釈エディタで開いている画像を、どこまで書き出したか（SPEC 9.2）
+public struct AnnotationSaveState: Equatable, Sendable {
+    private let opened: AnnotationDocument
+    /// 最後に書き出した姿（コピー・貼り付け・ドラッグ・保存）。どこにも残っていなければ nil
+    private var exported: AnnotationDocument?
+    /// 最後にファイルへ保存した姿
+    private var saved: AnnotationDocument?
+    /// 編集後の画像を、一度でも書き出した
+    private var hasOutput = false
+    /// この画面で保存したファイル。続けて保存したときは、ファイルを増やさずにこれを更新する
+    public private(set) var savedURL: URL?
+
+    /// isKept: 開いた画像が、すでにファイルや履歴に残っている
+    public init(opened: AnnotationDocument, isKept: Bool) {
+        self.opened = opened
+        exported = isKept ? opened : nil
+    }
+
+    /// 閉じると失う編集がある
+    public func isDirty(_ doc: AnnotationDocument) -> Bool { exported != doc }
+
+    /// 開いてから、元の画像のまま。編集後の画像を作らず、履歴の項目も置き換えなくてよい。
+    /// 注釈付きで開き直したときや、書き出してから編集を取り消したときは、項目やファイルが元の画像と違うので当てはまらない
+    public func isUntouched(_ doc: AnnotationDocument) -> Bool { !hasOutput && opened.isPristine && doc.isPristine }
+
+    public func isSaved(_ doc: AnnotationDocument) -> Bool { saved == doc }
+
+    /// 編集後の画像を書き出した
+    public mutating func didExport(_ doc: AnnotationDocument) {
+        exported = doc
+        hasOutput = true
+    }
+
+    /// 元の画像のまま、クリップボードや履歴に入れた
+    public mutating func didDeliverUntouched(_ doc: AnnotationDocument) { exported = doc }
+
+    public mutating func didSave(_ doc: AnnotationDocument, to url: URL) {
+        exported = doc
+        saved = doc
+        savedURL = url
+    }
+
+    /// ファイルに書けなかった。履歴にも残っていなければ、閉じる前に知らせるよう、書き出していないことにする
+    public mutating func saveFailed(isInHistory: Bool) {
+        if !isInHistory { exported = nil }
+    }
+}
+
 /// 編集した画像を、どこへ書き出すか（SPEC 9.2）
 public enum AnnotationOrigin: Equatable, Sendable {
-    /// ClipPeek で撮った画像（履歴の項目と、保存したファイル）
+    /// ClipPeek で撮った画像（履歴の項目と、撮ったままを保存したファイル）
     case capture(itemID: UUID?, fileURL: URL?)
-    /// 撮影直後に開いた（撮影後の動き「注釈エディタを開く」）。書き出すまで、どこにも残していない
-    case freshCapture(appName: String?)
+    /// 撮影直後に開いた（撮影後の動き「注釈エディタを開く」）。残っているのは撮ったままのファイルだけで、
+    /// クリップボードと履歴には、書き出したときに入れる
+    case freshCapture(fileURL: URL?)
     /// 履歴のほかの画像
     case historyImage(itemID: UUID)
     /// Finder やフォルダタブの画像ファイル。fingerprint はファイルの大きさと更新日時（中身が変わったら別の画像として扱う）
     case file(URL, fingerprint: String)
 
-    /// フォルダの画像を直したときの保存名（元の名前-edited.png）
+    /// ファイルのある画像を直したときの保存名（元の名前-edited.png）
     public static func editedFileName(for url: URL) -> String {
         url.deletingPathExtension().lastPathComponent + "-edited.png"
     }

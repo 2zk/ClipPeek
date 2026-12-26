@@ -75,7 +75,7 @@ public struct ClipItem: Codable, Identifiable, Equatable, Sendable {
     public var imageWidth: Int?
     public var imageHeight: Int?
     public var imageBytes: Int?
-    /// ClipPeek で撮って保存したファイル（注釈を書き出すときに上書きする。SPEC 9.2）
+    /// ClipPeek で撮ったままを保存したファイル（注釈を付けた画像は、この隣に別のファイルとして保存する。SPEC 9.2）
     public var screenshotPath: String?
     /// 注釈を直すために残す、編集前の画像（画像タブには出さない。SPEC 9.2）
     public var originalImageBlobID: UUID?
