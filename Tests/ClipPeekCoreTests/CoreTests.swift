@@ -101,7 +101,7 @@ final class HistoryStoreTests: XCTestCase {
     }
 
     func testPruneKeepsPinned() {
-        let store = HistoryStore(limits: HistoryLimits(maxCount: 2, maxAgeDays: 30, maxImageCount: 200, imageMaxAgeDays: 30))
+        let store = HistoryStore(limits: HistoryLimits(maxTextCount: 2))
         let now = Date()
         guard case .added(let old) = store.add(text("old"), now: now.addingTimeInterval(-100)) else { return XCTFail() }
         store.togglePin([old])
@@ -1378,7 +1378,8 @@ final class SettingsMaintenanceTests: XCTestCase {
     func testSettingsTransfer() throws {
         var s = AppSettings()
         s.periodicClear = .weekly
-        s.limits.maxCount = 321
+        s.limits.maxTextCount = 321
+        s.limits.maxFileCount = nil
         s.lastPanelFrame = "frame-on-old-mac"
         s.didOnboard = true
         s.lastTab = "snippets"
@@ -1392,7 +1393,8 @@ final class SettingsMaintenanceTests: XCTestCase {
         here.lastTab = "image"
         let back = try SettingsTransfer.importing(data, keepingStateOf: here)
         XCTAssertEqual(back.periodicClear, .weekly)
-        XCTAssertEqual(back.limits.maxCount, 321)
+        XCTAssertEqual(back.limits.maxTextCount, 321)
+        XCTAssertNil(back.limits.maxFileCount)
         XCTAssertEqual(back.lastPanelFrame, "frame-here")
         XCTAssertEqual(back.lastTab, "image")
         // 読み込んだ直後に消さない（起点は読み込んだ時点）

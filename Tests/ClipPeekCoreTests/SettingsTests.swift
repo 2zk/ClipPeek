@@ -184,14 +184,19 @@ final class ClampTests: XCTestCase {
 
     func testImportedSettingsAreClamped() throws {
         var s = AppSettings()
-        s.limits.maxCount = 0
-        s.limits.maxAgeDays = -3
+        s.limits.maxTextCount = 0
+        s.limits.textMaxAgeDays = -3
+        s.limits.maxFileCount = -1
+        s.limits.maxImageCount = 5_000_000
         s.restoreDelay = -1
         s.maxTextLength = 5
         let data = try SettingsTransfer.export(s)
         let back = try SettingsTransfer.importing(data, keepingStateOf: AppSettings())
-        XCTAssertNil(back.limits.maxCount) // 0 は「無制限」（すべて消すことにはしない）
-        XCTAssertNil(back.limits.maxAgeDays)
+        XCTAssertNil(back.limits.maxTextCount) // 0 は「無制限」（すべて消すことにはしない）
+        XCTAssertNil(back.limits.textMaxAgeDays)
+        XCTAssertNil(back.limits.maxFileCount)
+        XCTAssertEqual(back.limits.maxImageCount, 1_000_000)
+        XCTAssertEqual(back.limits.fileMaxAgeDays, 30)
         XCTAssertEqual(back.restoreDelay, 0.2)
         XCTAssertEqual(back.maxTextLength, 1_000)
     }

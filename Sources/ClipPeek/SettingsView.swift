@@ -311,24 +311,17 @@ struct SettingsView: View {
             }
     }
 
+    /// 件数の上限や保存期間の 1 行。空欄は無制限
+    private func limitRow(_ title: String, _ kp: WritableKeyPath<HistoryLimits, Int?>) -> some View {
+        LabeledContent(title) {
+            TextField("", text: optionalInt(kp), prompt: Text(L("無制限", "Unlimited"))).labelsHidden().frame(width: 80)
+                .accessibilityLabel(title)
+        }
+    }
+
+    /// 履歴の設定。どの種類に効くかが分かるよう、共通・テキスト・画像・ファイルに分ける（SPEC 11.2）
     @ViewBuilder private var historySection: some View {
-            Section(L("履歴", "History")) {
-                LabeledContent(L("件数の上限", "Max items")) {
-                    TextField("", text: optionalInt(\.maxCount), prompt: Text(L("無制限", "Unlimited"))).labelsHidden().frame(width: 80)
-                        .accessibilityLabel(L("件数の上限", "Max items"))
-                }
-                LabeledContent(L("保存期間（日）", "Keep for (days)")) {
-                    TextField("", text: optionalInt(\.maxAgeDays), prompt: Text(L("無制限", "Unlimited"))).labelsHidden().frame(width: 80)
-                        .accessibilityLabel(L("保存期間（日）", "Keep for (days)"))
-                }
-                LabeledContent(L("画像の上限", "Max images")) {
-                    TextField("", text: optionalInt(\.maxImageCount), prompt: Text(L("無制限", "Unlimited"))).labelsHidden().frame(width: 80)
-                        .accessibilityLabel(L("画像の上限", "Max images"))
-                }
-                LabeledContent(L("画像の保存期間（日）", "Keep images for (days)")) {
-                    TextField("", text: optionalInt(\.imageMaxAgeDays), prompt: Text(L("無制限", "Unlimited"))).labelsHidden().frame(width: 80)
-                        .accessibilityLabel(L("画像の保存期間（日）", "Keep images for (days)"))
-                }
+            Section(L("共通", "All types")) {
                 Picker(L("並び順", "Sort order"), selection: $model.s.sortOrder) {
                     Text(L("最後に使った順", "Last used")).tag(HistorySortOrder.lastUsed)
                     Text(L("コピーした順", "Date copied")).tag(HistorySortOrder.copied)
@@ -337,44 +330,58 @@ struct SettingsView: View {
                 Toggle(L("終了時に履歴を消す（ピン留めは残す）", "Clear history on quit (keeps pinned items)"), isOn: $model.s.clearOnQuit)
                 ChoicePicker(L("定期的に履歴を消す（ピン留めは残す）", "Clear history periodically (keeps pinned items)"), selection: $model.s.periodicClear)
                 Toggle(L("履歴をすべて消すときに確認する", "Confirm before clearing all history"), isOn: $model.s.confirmClearAll)
+                Note(L("履歴数の上限と保存期間は、下で種類ごとに決めます。超えたものは古い順に消えます。空欄にすると無制限になります。ピン留めした項目は数えず、消しません。", "Set the maximum number of items and how long to keep them for each type below. The oldest items over a limit are removed. Leave a field empty for no limit. Pinned items aren't counted or removed."))
+            }
+            Section(L("テキスト", "Text")) {
                 LabeledContent(L("記録する形式", "Record")) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Toggle(L("テキスト", "Text"), isOn: $model.s.recordPlainText)
-                            Toggle("RTF", isOn: $model.s.recordRTF)
-                            Toggle("HTML", isOn: $model.s.recordHTML)
-                            Toggle("URL", isOn: $model.s.recordURL)
-                        }
-                        HStack {
-                            Toggle(L("画像", "Images"), isOn: $model.s.recordImages)
-                            Toggle(L("PDF（画像として）", "PDF (as image)"), isOn: $model.s.recordPDF)
-                            Toggle(L("ファイル", "Files"), isOn: $model.s.recordFiles)
-                        }
+                    HStack {
+                        Toggle(L("テキスト", "Text"), isOn: $model.s.recordPlainText)
+                        Toggle("RTF", isOn: $model.s.recordRTF)
+                        Toggle("HTML", isOn: $model.s.recordHTML)
+                        Toggle("URL", isOn: $model.s.recordURL)
                     }
+                }
+                limitRow(L("テキスト履歴数の上限", "Max text items"), \.maxTextCount)
+                limitRow(L("テキストの保存期間（日）", "Keep text for (days)"), \.textMaxAgeDays)
+                LabeledContent(L("1 件の大きさの上限（文字）", "Per-item size limit (characters)")) {
+                    TextField("", value: $model.s.maxTextLength, format: .number).labelsHidden().frame(width: 90)
+                        .accessibilityLabel(L("テキスト 1 件の大きさの上限（文字）", "Text per-item size limit (characters)"))
                 }
                 LabeledContent(L("一覧に出す文字数", "Characters in list")) {
-                    TextField("", value: $model.s.listExcerptLength, format: .number).frame(width: 60)
-                }
-                LabeledContent(L("1 件の大きさの上限", "Per-item size limit")) {
-                    HStack {
-                        Text(L("テキスト", "Text"))
-                        TextField("", value: $model.s.maxTextLength, format: .number).frame(width: 90)
-                        Text(L("文字　画像", "characters   Images"))
-                        TextField("", value: Binding(get: { model.s.maxImageBytes / 1_048_576 },
-                                                     set: { model.s.maxImageBytes = min(max(1, $0), 500) * 1_048_576 }), format: .number).frame(width: 50)
-                        Text("MB")
-                    }
+                    TextField("", value: $model.s.listExcerptLength, format: .number).labelsHidden().frame(width: 60)
+                        .accessibilityLabel(L("一覧に出す文字数", "Characters in list"))
                 }
                 Toggle(L("カラーコードに色見本を添える", "Show swatches next to color codes"), isOn: $model.s.colorSwatches)
                 Toggle(L("# なしのカラーコード（FF9500 など）も色として扱う", "Treat color codes without # (like FF9500) as colors"), isOn: $model.s.bareHexColors)
                 Toggle(L("CSS のカラーネーム（tomato など）も色として扱う", "Treat CSS color names (like tomato) as colors"), isOn: $model.s.cssColorNames)
-                ChoicePicker(L("コピー・貼り付けするパスの書式", "Path format for copying and pasting"), selection: $model.s.pathFormat)
-                Toggle(L("Finder でコピーした画像ファイルの中身も保存する", "Also save the contents of image files copied in Finder"), isOn: $model.s.saveImageFileContents)
-                Note(L("元のファイルを消したり移したりしても、パネルで画像を見たり貼ったりできます。", "You can still view and paste the image from the panel even if the original file is moved or deleted."))
-                Toggle(L("macOS 標準のスクリーンショット（ファイルに保存したもの）を画像タブに記録する", "Record macOS screenshots (saved as files) in the Images tab"), isOn: $model.s.recordSystemScreenshots)
-                Note(L("保存先（\(SystemScreenshotWatcher.systemFolder)）に新しくできたスクリーンショットを記録します。初めてオンにしたとき、そのフォルダを読む許可を求められることがあります。", "Records new screenshots saved to \(SystemScreenshotWatcher.systemFolder). When you first turn this on, you may be asked for permission to read that folder."))
                 ChoicePicker(L("URL のページ情報の取得", "Fetch page info for URLs"), selection: $model.s.linkPreview)
                 Note(L("ページ情報（題・アイコン・説明）を取るときだけ、そのページにアクセスします。自動の設定でも、ログイン・招待・確認などのリンクや、社内・手元のアドレスには、押したときだけアクセスします。", "ClipPeek accesses a page only to fetch its info (title, icon, and description). Even when set to automatic, sign-in, invitation, and verification links, and internal or local addresses, are accessed only when you click."))
+            }
+            Section(L("画像", "Images")) {
+                LabeledContent(L("記録する形式", "Record")) {
+                    HStack {
+                        Toggle(L("画像", "Images"), isOn: $model.s.recordImages)
+                        Toggle(L("PDF（画像として）", "PDF (as image)"), isOn: $model.s.recordPDF)
+                    }
+                }
+                limitRow(L("画像履歴数の上限", "Max image items"), \.maxImageCount)
+                limitRow(L("画像の保存期間（日）", "Keep images for (days)"), \.imageMaxAgeDays)
+                LabeledContent(L("1 件の大きさの上限（MB）", "Per-item size limit (MB)")) {
+                    TextField("", value: Binding(get: { model.s.maxImageBytes / 1_048_576 },
+                                                 set: { model.s.maxImageBytes = min(max(1, $0), 500) * 1_048_576 }), format: .number).labelsHidden().frame(width: 60)
+                        .accessibilityLabel(L("画像 1 件の大きさの上限（MB）", "Image per-item size limit (MB)"))
+                }
+                Toggle(L("macOS 標準のスクリーンショット（ファイルに保存したもの）を画像タブに記録する", "Record macOS screenshots (saved as files) in the Images tab"), isOn: $model.s.recordSystemScreenshots)
+                Note(L("保存先（\(SystemScreenshotWatcher.systemFolder)）に新しくできたスクリーンショットを記録します。初めてオンにしたとき、そのフォルダを読む許可を求められることがあります。", "Records new screenshots saved to \(SystemScreenshotWatcher.systemFolder). When you first turn this on, you may be asked for permission to read that folder."))
+            }
+            Section(L("ファイル", "Files")) {
+                Toggle(L("Finder でコピーしたファイルを記録する", "Record files copied in Finder"), isOn: $model.s.recordFiles)
+                limitRow(L("ファイル履歴数の上限", "Max file items"), \.maxFileCount)
+                limitRow(L("ファイルの保存期間（日）", "Keep files for (days)"), \.fileMaxAgeDays)
+                Note(L("Finder でコピーした画像ファイルは画像タブにも出ますが、ファイルとして数えます。履歴から消えても、元のファイルは消えません。", "Image files copied in Finder also appear in the Images tab, but they count as files. Removing an item from history doesn't delete the original file."))
+                Toggle(L("Finder でコピーした画像ファイルの中身も保存する", "Also save the contents of image files copied in Finder"), isOn: $model.s.saveImageFileContents)
+                Note(L("元のファイルを消したり移したりしても、パネルで画像を見たり貼ったりできます。", "You can still view and paste the image from the panel even if the original file is moved or deleted."))
+                ChoicePicker(L("コピー・貼り付けするパスの書式", "Path format for copying and pasting"), selection: $model.s.pathFormat)
             }
     }
 
@@ -472,6 +479,7 @@ struct SettingsView: View {
                 """))
                 ChoicePicker(L("フォルダタブで画像をダブルクリックしたとき", "Double-clicking an image in a folder tab"), selection: $model.s.folderImageDoubleClick)
                 frameColorRow(L("Quick Look（Space）の窓の枠に色を付ける", "Color the Quick Look (Space) window frame"), on: \.quickLookFrameColored, color: \.quickLookFrameColor)
+                Note(L("フォルダタブのほか、画像とファイルの履歴を Space で見るときにも使います。", "Also used when you preview image and file history with Space."))
                 Note(L("登録したフォルダは、パネルに表示名のタブとして並びます（並び順は「タブ」で変えられます）。外してもフォルダの中身は変わりません。固定（⌘L）したパネルに Finder からフォルダをドラッグしても登録できます。", "Registered folders appear in the panel as tabs with their display names (change the order under Tabs). Removing a folder doesn't change its contents. You can also add a folder by dragging it from Finder onto the panel while it’s kept open (⌘L)."))
             }
     }

@@ -283,37 +283,24 @@ public final class HistoryStore {
 
     // MARK: - 上限
 
-    /// 上限を超えた古い項目を消す。ピン留めは消さない。消した項目を返す。
+    /// 上限を超えた古い項目を消す。ピン留めは消さず、数にも入れない。消した項目を返す。
+    /// 期間も件数も種類ごとに数えるので、ある種類が増えても、ほかの種類は消えない
     @discardableResult
     public func prune(now: Date = Date()) -> [ClipItem] {
         var removed: [ClipItem] = []
-        func ageExceeded(_ item: ClipItem, days: Int?) -> Bool {
-            guard let days else { return false }
-            return now.timeIntervalSince(item.createdAt) > Double(days) * 86400
-        }
         // 期間
         items.removeAll { item in
-            guard !item.pinned else { return false }
-            let isImage = item.kind == .image
-            if ageExceeded(item, days: limits.maxAgeDays) || (isImage && ageExceeded(item, days: limits.imageMaxAgeDays)) {
-                removed.append(item)
-                return true
-            }
-            return false
+            guard !item.pinned, let days = limits.maxAgeDays(for: item.kind),
+                  now.timeIntervalSince(item.createdAt) > Double(days) * 86400 else { return false }
+            removed.append(item)
+            return true
         }
         // 件数（新しい順に数える）
-        let byNewest = items.sorted { $0.createdAt > $1.createdAt }
-        var total = 0
-        var images = 0
+        var counts: [ClipKind: Int] = [:]
         var removeIDs = Set<UUID>()
-        for item in byNewest where !item.pinned {
-            total += 1
-            if item.kind == .image { images += 1 }
-            if let max = limits.maxCount, total > max {
-                removeIDs.insert(item.id)
-            } else if item.kind == .image, let maxI = limits.maxImageCount, images > maxI {
-                removeIDs.insert(item.id)
-            }
+        for item in items.sorted(by: { $0.createdAt > $1.createdAt }) where !item.pinned {
+            counts[item.kind, default: 0] += 1
+            if let max = limits.maxCount(for: item.kind), counts[item.kind, default: 0] > max { removeIDs.insert(item.id) }
         }
         if !removeIDs.isEmpty {
             removed.append(contentsOf: items.filter { removeIDs.contains($0.id) })

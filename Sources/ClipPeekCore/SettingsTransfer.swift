@@ -90,10 +90,9 @@ extension AppSettings {
         // 件数・日数の上限: 0 以下は「無制限」（設定画面と同じ扱い）
         func limit(_ v: Int?) -> Int? { v.flatMap { $0 > 0 ? min($0, 1_000_000) : nil } }
         s.restoreDelay = clamp(s.restoreDelay.isFinite ? s.restoreDelay : 0.5, 0.2...3)
-        s.limits.maxCount = limit(s.limits.maxCount)
-        s.limits.maxAgeDays = limit(s.limits.maxAgeDays)
-        s.limits.maxImageCount = limit(s.limits.maxImageCount)
-        s.limits.imageMaxAgeDays = limit(s.limits.imageMaxAgeDays)
+        s.limits = HistoryLimits(maxTextCount: limit(s.limits.maxTextCount), textMaxAgeDays: limit(s.limits.textMaxAgeDays),
+                                 maxImageCount: limit(s.limits.maxImageCount), imageMaxAgeDays: limit(s.limits.imageMaxAgeDays),
+                                 maxFileCount: limit(s.limits.maxFileCount), fileMaxAgeDays: limit(s.limits.fileMaxAgeDays))
         s.maxTextLength = clamp(s.maxTextLength, 1_000...10_000_000)
         s.maxImageBytes = clamp(s.maxImageBytes, 1024 * 1024...500 * 1024 * 1024)
         s.listExcerptLength = clamp(s.listExcerptLength, 10...1_000)

@@ -225,18 +225,84 @@ public enum HistorySortOrder: String, Codable, CaseIterable, Sendable {
     case copied
 }
 
-public struct HistoryLimits: Codable, Equatable, Sendable {
-    /// 件数の上限。nil は無制限。
-    public var maxCount: Int?
-    /// 保存期間（日）。nil は無制限。
-    public var maxAgeDays: Int?
+/// 履歴の件数の上限と保存期間（日）。種類（テキスト・画像・ファイル）ごとに独立して数える（SPEC 5.4）。nil は無制限。
+/// 画像ファイルをコピーした項目は、画像タブにも出るが、ファイルとして数える
+public struct HistoryLimits: Equatable, Sendable {
+    public var maxTextCount: Int?
+    public var textMaxAgeDays: Int?
     public var maxImageCount: Int?
     public var imageMaxAgeDays: Int?
+    public var maxFileCount: Int?
+    public var fileMaxAgeDays: Int?
 
-    public init(maxCount: Int? = 1000, maxAgeDays: Int? = 30, maxImageCount: Int? = 200, imageMaxAgeDays: Int? = 30) {
-        self.maxCount = maxCount
-        self.maxAgeDays = maxAgeDays
+    public init(maxTextCount: Int? = 1000, textMaxAgeDays: Int? = 30, maxImageCount: Int? = 200, imageMaxAgeDays: Int? = 30,
+                maxFileCount: Int? = 1000, fileMaxAgeDays: Int? = 30) {
+        self.maxTextCount = maxTextCount
+        self.textMaxAgeDays = textMaxAgeDays
         self.maxImageCount = maxImageCount
         self.imageMaxAgeDays = imageMaxAgeDays
+        self.maxFileCount = maxFileCount
+        self.fileMaxAgeDays = fileMaxAgeDays
+    }
+
+    public func maxCount(for kind: ClipKind) -> Int? {
+        switch kind {
+        case .text: return maxTextCount
+        case .image: return maxImageCount
+        case .file: return maxFileCount
+        }
+    }
+
+    public func maxAgeDays(for kind: ClipKind) -> Int? {
+        switch kind {
+        case .text: return textMaxAgeDays
+        case .image: return imageMaxAgeDays
+        case .file: return fileMaxAgeDays
+        }
+    }
+}
+
+extension HistoryLimits: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case maxTextCount, textMaxAgeDays, maxImageCount, imageMaxAgeDays, maxFileCount, fileMaxAgeDays
+        /// 0.9.0 の、すべての種類を合わせた件数と、全体の保存期間。読むだけで、書かない
+        /// （0.9.0 に戻したときは「無制限」と読まれるので、履歴は消えない）
+        case maxCount, maxAgeDays
+    }
+
+    /// 読めない値があっても、その値だけを既定に戻す。全体を失敗させると「無制限」まで既定に戻り、履歴が消えるため
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let base = HistoryLimits()
+        /// キーがないか null なら無制限
+        func read(_ key: CodingKeys, or fallback: Int?) -> Int? {
+            do { return try c.decodeIfPresent(Int.self, forKey: key) } catch { return fallback }
+        }
+        let maxImage = read(.maxImageCount, or: base.maxImageCount)
+        let imageDays = read(.imageMaxAgeDays, or: base.imageMaxAgeDays)
+        let isCurrent = [CodingKeys.maxTextCount, .textMaxAgeDays, .maxFileCount, .fileMaxAgeDays].contains(where: c.contains)
+        guard isCurrent else {
+            // 0.9.0 の設定: 合計の件数を、テキストとファイルの両方に当てる（どの種類も合計より多くはないので、移した直後に消える項目はない）。
+            // 画像には全体の保存期間も効いていたので、短いほうを引き継ぐ
+            let total = read(.maxCount, or: base.maxTextCount), days = read(.maxAgeDays, or: base.textMaxAgeDays)
+            self.init(maxTextCount: total, textMaxAgeDays: days,
+                      maxImageCount: maxImage, imageMaxAgeDays: [days, imageDays].compactMap { $0 }.min(),
+                      maxFileCount: total, fileMaxAgeDays: days)
+            return
+        }
+        self.init(maxTextCount: read(.maxTextCount, or: base.maxTextCount), textMaxAgeDays: read(.textMaxAgeDays, or: base.textMaxAgeDays),
+                  maxImageCount: maxImage, imageMaxAgeDays: imageDays,
+                  maxFileCount: read(.maxFileCount, or: base.maxFileCount), fileMaxAgeDays: read(.fileMaxAgeDays, or: base.fileMaxAgeDays))
+    }
+
+    /// 無制限（nil）も null として書く。キーごと省くと、0.9.0 の設定と見分けられないため
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(maxTextCount, forKey: .maxTextCount)
+        try c.encode(textMaxAgeDays, forKey: .textMaxAgeDays)
+        try c.encode(maxImageCount, forKey: .maxImageCount)
+        try c.encode(imageMaxAgeDays, forKey: .imageMaxAgeDays)
+        try c.encode(maxFileCount, forKey: .maxFileCount)
+        try c.encode(fileMaxAgeDays, forKey: .fileMaxAgeDays)
     }
 }
