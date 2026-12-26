@@ -68,6 +68,16 @@ extension PanelController {
     }
 
     func gridDoubleClicked() {
+        // 1 回目のクリックで 1 つに絞ったので、元の選択（選んだ順も）に戻してから開く。
+        // 1 回目のクリックが届かないことがあるので、今のダブルクリックで絞ったときに限る（前の選択を開かないように）
+        let narrowed = narrowedSelection
+        narrowedSelection = nil
+        if let narrowed, selectionOrder == [narrowed.id],
+           ProcessInfo.processInfo.systemUptime - narrowed.at <= NSEvent.doubleClickInterval {
+            let ids = Set(narrowed.previous)
+            selectionOrder = narrowed.previous
+            table.selectRowIndexes(IndexSet(rows.indices.filter { ids.contains(rows[$0].id) }), byExtendingSelection: false)
+        }
         // 画像タブのグリッドは、リストと同じくダブルクリックで貼る
         if insertMode || tab.registeredFolder == nil { activate(.normal) } else { openFiles() }
     }

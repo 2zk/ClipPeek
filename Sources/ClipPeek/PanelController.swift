@@ -56,6 +56,8 @@ final class PanelController: NSObject {
         })
     }
     var selectionOrder: [String] = []
+    /// サムネイルのクリックで選択を 1 つに絞ったときの、絞った先の行、絞る前の selectionOrder、時刻
+    var narrowedSelection: (id: String, previous: [String], at: TimeInterval)?
     /// フォルダタブで一覧を出せないときの説明（読めない・見つからない）
     var folderMessage: String?
     var target: NSRunningApplication?
@@ -235,7 +237,14 @@ final class PanelController: NSObject {
         grid.allowsEmptySelection = true
         grid.dataSource = self
         grid.delegate = self
-        grid.onClick = { [weak self] in if $0 != nil { self?.gridSelectionChanged() } }
+        grid.onClick = { [weak self] narrowed in
+            guard let self else { return }
+            // 続けて 2 回目のクリックが来たら（ダブルクリック）、選んでいた全部を開く・貼る
+            self.narrowedSelection = nil
+            guard let narrowed, self.rows.indices.contains(narrowed) else { return }
+            self.narrowedSelection = (self.rows[narrowed].id, self.selectionOrder, ProcessInfo.processInfo.systemUptime)
+            self.gridSelectionChanged()
+        }
         grid.backgroundColors = [.clear]
         grid.setDraggingSourceOperationMask(.copy, forLocal: false)
         grid.setAccessibilityLabel(L("一覧（サムネイル）", "List (thumbnails)"))

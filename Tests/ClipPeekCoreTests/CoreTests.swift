@@ -1269,6 +1269,23 @@ final class PanelLogicTests: XCTestCase {
         XCTAssertEqual(j.entries.count, UndoJournal.limit)
     }
 
+    func testClickInMultipleSelectionNarrows() {
+        func narrowed(_ pressed: Int?, _ released: Int?, _ selection: Set<Int>, modifiers: Bool = false, dragged: Bool = false) -> Int? {
+            GridClick.narrowed(pressed: pressed, released: released, selectionAtPress: selection, hasModifiers: modifiers, dragged: dragged)
+        }
+        XCTAssertEqual(narrowed(1, 1, [0, 1, 2]), 1)
+        // 1 つだけの選択と、選んでいない項目のクリックは、macOS の一覧に任せる
+        XCTAssertNil(narrowed(1, 1, [1]))
+        XCTAssertNil(narrowed(3, 3, [0, 1]))
+        // 空いた所や、選んでいない項目から範囲をドラッグして、選ばれた項目の上で離した
+        XCTAssertNil(narrowed(nil, 2, []))
+        XCTAssertNil(narrowed(nil, 2, [1, 2]))
+        XCTAssertNil(narrowed(0, 2, [0, 1, 2]))
+        // ⌘・⇧クリックと、ファイルのドラッグ
+        XCTAssertNil(narrowed(1, 1, [0, 1], modifiers: true))
+        XCTAssertNil(narrowed(1, 1, [0, 1], dragged: true))
+    }
+
     func testUndoJournalRemovesNewestOfKind() {
         var j = UndoJournal()
         j.record(.fileTrash)

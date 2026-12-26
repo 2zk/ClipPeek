@@ -14,23 +14,27 @@ class GridCollectionView: NSCollectionView {
     /// 今の押下からドラッグが始まった（使う側が、ドラッグが始まった知らせで true にする）
     var dragged = false
 
+    /// 押したときの項目と、押す前の選択。離したときに使い終える
+    private var press: (item: Int?, selection: Set<Int>)?
+
+    private func item(at event: NSEvent) -> Int? { indexPathForItem(at: convert(event.locationInWindow, from: nil))?.item }
+
     override func mouseDown(with event: NSEvent) {
         dragged = false
+        press = (item(at: event), Set(selectionIndexPaths.map(\.item)))
         super.mouseDown(with: event)
     }
 
     /// 選択は離したときに決まる
     override func mouseUp(with event: NSEvent) {
         super.mouseUp(with: event)
+        let press = press
+        self.press = nil
         guard !dragged, event.clickCount < 2 else { return }
-        // Finder と同じく、複数を選んだ中の 1 つをクリックしたら、それだけを選ぶ。
-        // macOS の一覧は選択を変えないので、1 つだけ消すつもりで全部消してしまう
-        var narrowed: Int?
-        if event.modifierFlags.isDisjoint(with: [.command, .shift, .control, .option]), selectionIndexPaths.count > 1,
-           let path = indexPathForItem(at: convert(event.locationInWindow, from: nil)), selectionIndexPaths.contains(path) {
-            selectionIndexPaths = [path]
-            narrowed = path.item
-        }
+        // macOS の一覧は選択を変えないので、そのままでは 1 つだけ消すつもりで全部消してしまう
+        let narrowed = GridClick.narrowed(pressed: press?.item, released: item(at: event), selectionAtPress: press?.selection ?? [],
+                                          hasModifiers: !event.modifierFlags.isDisjoint(with: [.command, .shift, .control, .option]), dragged: dragged)
+        if let narrowed { selectionIndexPaths = [IndexPath(item: narrowed, section: 0)] }
         onClick?(narrowed)
     }
 }

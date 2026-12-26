@@ -293,6 +293,21 @@ public enum ThumbnailSize: String, Codable, CaseIterable, Sendable {
     }
 }
 
+/// サムネイルの一覧のクリック（SPEC 6.4）
+public enum GridClick {
+    /// 複数を選んだ中の 1 つをクリックしたとき、それだけを選び直すか（Finder と同じ）。絞るなら、その番号を返す。
+    /// 押す前から選ばれていた項目の上で押して、同じ項目の上で離したときに限る（範囲をドラッグして選んだ直後には絞らない）
+    /// - Parameters:
+    ///   - pressed: 押した項目。空いた所なら nil
+    ///   - released: 離した項目
+    ///   - selectionAtPress: 押す前に選ばれていた項目
+    public static func narrowed(pressed: Int?, released: Int?, selectionAtPress: Set<Int>, hasModifiers: Bool, dragged: Bool) -> Int? {
+        guard !hasModifiers, !dragged, let pressed, pressed == released,
+              selectionAtPress.count > 1, selectionAtPress.contains(pressed) else { return nil }
+        return pressed
+    }
+}
+
 /// グリッドの並び（SPEC 6.3、12.2）
 public enum GridGeometry {
     /// 幅に収まる列の数（少なくとも 1）
