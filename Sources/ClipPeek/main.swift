@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         FocusTracker.shared.start()
         StatusMenu.shared.install()
         registerShortcuts()
+        FolderPeekController.shared.start()
 
         if !model.settings.didOnboard {
             onboard()

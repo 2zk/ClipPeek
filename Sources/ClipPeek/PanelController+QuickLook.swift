@@ -6,8 +6,9 @@ import QuickLookUI
 extension PanelController {
     // MARK: - Quick Look（SPEC 6.4）
 
+    /// パネルが出した Quick Look が見えているか（小窓が出したものは含めない）
     var quickLookVisible: Bool {
-        QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible
+        QuickLookOwnership.owner === self && QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible
     }
 
     /// Quick Look を見せているか、見せる用意をしている
@@ -95,6 +96,7 @@ extension PanelController {
         // ClipPeek は手前のアプリにならないので、隠れないようにし、パネルより前に出す
         ql.hidesOnDeactivate = false
         ql.level = NSWindow.Level(rawValue: window.level.rawValue + 1)
+        QuickLookOwnership.owner = self
         ql.updateController()
         // キー入力はパネルが受け持ち、Quick Look は見せるだけにする。
         // ClipPeek は手前のアプリにならないので、Quick Look の窓がキーを取ると、キーは貼り付け先のアプリ（エディタなど）に戻ってしまう。
@@ -270,6 +272,7 @@ extension PanelController {
         stopWatchingQuickLookKeys()
         stopWatchingQuickLookFrame()
         window.quickLookSource = nil
+        if QuickLookOwnership.owner === self { QuickLookOwnership.owner = nil }
         QuickLookTemp.shared.clear()
     }
 

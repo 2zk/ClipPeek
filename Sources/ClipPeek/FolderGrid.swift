@@ -18,6 +18,8 @@ final class GridCell: NSCollectionViewItem {
     private let nameLabel2 = NSTextField(labelWithString: "")
     private var singleLine: NSLayoutConstraint!
     var onDoubleClick: (() -> Void)?
+    /// 窓がキーを持っていないときも、最初のクリックやドラッグをそのまま受ける（フォルダの小窓だけ）
+    var takesFirstClick = false
     private var shownPath: String?
 
     override func loadView() {
@@ -61,7 +63,8 @@ final class GridCell: NSCollectionViewItem {
         view = v
     }
 
-    func configure(_ f: FolderEntry, side: CGFloat) {
+    /// thumbnailSide は作るサムネイルの大きさ（nil なら side と同じ）
+    func configure(_ f: FolderEntry, side: CGFloat, thumbnailSide: CGFloat? = nil) {
         // サブフォルダの中のファイルは、フォルダ名を薄い色で前に添える（SPEC 6.2）
         let font = nameLabel.font ?? .systemFont(ofSize: 10.5)
         let para = NSMutableParagraphStyle()
@@ -82,7 +85,7 @@ final class GridCell: NSCollectionViewItem {
         shownPath = f.url.path
         let path = f.url.path
         let placeholder = NSWorkspace.shared.icon(forFile: path)
-        thumb.image = FolderService.shared.thumbnail(f.url, size: side, modified: f.modified) { [weak self] img in
+        thumb.image = FolderService.shared.thumbnail(f.url, size: thumbnailSide ?? side, modified: f.modified) { [weak self] img in
             // 読み込みの間に別のファイルの表示に使い回されていたら、絵を置かない
             guard let self, self.shownPath == path else { return }
             self.thumb.image = img
@@ -129,6 +132,14 @@ final class GridCell: NSCollectionViewItem {
 
 final class GridCellView: NSView {
     weak var cell: GridCell?
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { cell?.takesFirstClick ?? false }
+
+    /// 中の絵や文字が最初のクリックを断らないよう、セルで受ける
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return hit != nil && cell?.takesFirstClick == true ? self : hit
+    }
 
     override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2 {

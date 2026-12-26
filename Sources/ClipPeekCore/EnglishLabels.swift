@@ -59,7 +59,8 @@ public enum EnglishLabels {
         // ショートカットの機能
         "パネルを開く": "Open panel", "履歴（テキストタブ）を開く": "Open history (Text tab)", "スニペットを開く": "Open snippets",
         "エディタを開く": "Open editor", "書式なしで貼る（パネルを開かずに）": "Paste as plain text (without the panel)",
-        "フォルダタブを開く": "Open folder tab", "スクリーンショット（範囲選択）": "Screenshot (selection)",
+        "フォルダタブを開く": "Open folder tab", "フォルダの小窓を出す・隠す": "Show or hide the folder window",
+        "スクリーンショット（範囲選択）": "Screenshot (selection)",
         "ウィンドウを撮る": "Capture window", "画面全体を撮る": "Capture entire screen", "画面の文字を読み取る": "Capture text from screen",
         "数秒後に撮る": "Capture after a delay", "前回の範囲で撮り直す": "Capture previous area again",
         "画面の色を取る": "Pick a color from the screen", "一時履歴モードの切り替え": "Toggle temporary history mode",

@@ -9,7 +9,10 @@ final class KeyPanel: NSPanel {
     /// true を返したキーはパネルの操作として使い、検索欄には渡さない
     var keyHandler: ((NSEvent) -> Bool)?
 
-    override var canBecomeKey: Bool { true }
+    /// キーを受けてよいか。フォルダの小窓は、クリックされたときだけ true にする
+    /// （出し続けるので、ほかの窓を閉じたときに macOS が次のキーの窓として選ばないように）
+    var acceptsKey = true
+    override var canBecomeKey: Bool { acceptsKey }
     override var canBecomeMain: Bool { false }
 
     /// 日本語入力の変換中か。変換中はどのキーも日本語入力の操作に使う（SPEC 4.2、12.2）。
@@ -62,6 +65,11 @@ final class KeyPanel: NSPanel {
             onQuickLookEnded?()
         }
     }
+}
+
+/// Quick Look の窓はアプリに 1 つしかないので、パネルと小窓のどちらが出したものかを覚えておく
+enum QuickLookOwnership {
+    static weak var owner: AnyObject?
 }
 
 /// Quick Look に見せるファイル

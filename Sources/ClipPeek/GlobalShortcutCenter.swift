@@ -100,6 +100,7 @@ final class GlobalShortcutCenter {
             let last = model.settings.lastFolderTab.flatMap(PanelTab.init(key:))
             let tab = last.flatMap { t in PanelTab.all.contains(t) ? t : nil } ?? PanelTab.all.first { $0.registeredFolder != nil } ?? .folder(folders[0].id)
             PanelController.shared.show(tab: tab)
+        case .folderPeek: FolderPeekController.shared.toggle()
         case .screenshotRegion: ScreenshotController.shared.startRegion()
         case .screenshotWindow: ScreenshotController.shared.startWindow()
         case .screenshotFull: ScreenshotController.shared.captureFullScreen()

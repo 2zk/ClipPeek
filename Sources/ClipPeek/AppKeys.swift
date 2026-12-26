@@ -30,6 +30,10 @@ nonisolated enum DefaultsKey {
     static let settingsContentHeight = "settingsContentHeight"
     /// 記録の一時停止（「再開するまで」と時間を決めたもの。起動し直しても続けるため）
     static let recordingPause = "recordingPause"
+    /// フォルダの小窓: 出しているか、枠、出しているフォルダ（この Mac の画面に合わせたものなので、設定の書き出しには入れない）
+    static let folderPeekShown = "folderPeekShown"
+    static let folderPeekFrame = "folderPeekFrame"
+    static let folderPeekFolder = "folderPeekFolder"
 }
 
 nonisolated extension Notification.Name {

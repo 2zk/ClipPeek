@@ -8,6 +8,7 @@ public enum GlobalAction: String, CaseIterable, Codable, Sendable {
     case editor
     case plainPaste
     case folderTab
+    case folderPeek
     case screenshotRegion
     case screenshotWindow
     case screenshotFull
@@ -26,6 +27,7 @@ public enum GlobalAction: String, CaseIterable, Codable, Sendable {
         case .editor: return "エディタを開く"
         case .plainPaste: return "書式なしで貼る（パネルを開かずに）"
         case .folderTab: return "フォルダタブを開く"
+        case .folderPeek: return "フォルダの小窓を出す・隠す"
         case .screenshotRegion: return "スクリーンショット（範囲選択）"
         case .screenshotWindow: return "ウィンドウを撮る"
         case .screenshotFull: return "画面全体を撮る"

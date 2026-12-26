@@ -28,8 +28,11 @@ nonisolated struct FolderEntry: Equatable {
 /// 登録フォルダの中身を読み、変化を見張る
 final class FolderService {
     static let shared = FolderService()
-    /// 見張り（止めるための処理と、サブフォルダまで見張っているか）
-    private var watchers: [UUID: (cancel: () -> Void, recursive: Bool)] = [:]
+    /// フォルダの変化を知らせる相手。パネルと小窓が同じフォルダを見ていても、片方が閉じたときにもう片方の見張りを止めないため
+    enum WatchOwner { case panel, folderPeek }
+
+    /// 見張り（止めるための処理と、サブフォルダまで見張っているか、見張っている場所）
+    private var watchers: [UUID: (cancel: () -> Void, recursive: Bool, path: String)] = [:]
     /// 件数の上限で切ったフォルダ（一覧の下に知らせる）
     private(set) var truncated: Set<UUID> = []
     private let thumbs: NSCache<NSString, NSImage> = {
@@ -55,6 +58,14 @@ final class FolderService {
 
     /// 次に一覧を求められたときに読み直す（パネルを開き直したとき。閉じている間は見張っていないため）
     func invalidateLists() { listCache.removeAll() }
+
+    /// 1 つのフォルダだけ、次に一覧を求められたときに読み直す
+    func invalidateList(_ id: UUID) { listCache.removeValue(forKey: id) }
+
+    func isWatching(_ id: UUID) -> Bool { watchers[id] != nil }
+
+    /// 裏で一覧を読んでいる途中か（空のフォルダと見分けるため）
+    func isLoading(_ id: UUID) -> Bool { loading.contains(id) }
 
     /// 裏で読んだ結果の受け渡し（呼び出し元が待っている間に読み終えたら、その場で受け取る）
     nonisolated private final class ReadBox: @unchecked Sendable {
@@ -93,7 +104,7 @@ final class FolderService {
                 } else {
                     self.store(folder, read.0, read.1)
                 }
-                self.changeHandlers[folder.id]?()
+                self.notifyChange(folder.id)
                 NotificationCenter.default.post(name: .folderListLoaded, object: nil)
             }
         }
@@ -122,8 +133,12 @@ final class FolderService {
     private var loading: Set<UUID> = []
     /// 裏で読んでいる間に、中身が変わったと知らせがあったフォルダ
     private var changedWhileLoading: Set<UUID> = []
-    /// フォルダの中身が変わったときの知らせ先（見張りを張ったときに覚える）
-    private var changeHandlers: [UUID: () -> Void] = [:]
+    /// フォルダの中身が変わったときの知らせ先（見張りを張ったときに、相手ごとに覚える）
+    private var changeHandlers: [UUID: [WatchOwner: () -> Void]] = [:]
+
+    private func notifyChange(_ id: UUID) {
+        changeHandlers[id].map { Array($0.values) }?.forEach { $0() }
+    }
 
     private func store(_ folder: RegisteredFolder, _ result: ListResult, _ cut: Bool) {
         listCache[folder.id] = (folder, result)
@@ -208,31 +223,30 @@ final class FolderService {
     }
 
     /// フォルダの中身が増えたり消えたりしたら知らせる。サブフォルダもまとめて出すときは、下の階層の変化も見張る
-    func watch(_ folder: RegisteredFolder, onChange: @escaping () -> Void) {
-        if let w = watchers[folder.id] {
-            changeHandlers[folder.id] = onChange
-            if w.recursive == folder.includeSubfolders { return }
-            w.cancel()
-            watchers.removeValue(forKey: folder.id)
-        }
+    func watch(_ folder: RegisteredFolder, owner: WatchOwner = .panel, onChange: @escaping () -> Void) {
         let id = folder.id
-        changeHandlers[id] = onChange
+        changeHandlers[id, default: [:]][owner] = onChange
+        if let w = watchers[id] {
+            if w.recursive == folder.includeSubfolders, w.path == folder.path { return }
+            w.cancel()
+            watchers.removeValue(forKey: id)
+        }
         let fire = { [weak self] in
             self?.listCache.removeValue(forKey: id)
             if self?.loading.contains(id) == true { self?.changedWhileLoading.insert(id) }
-            onChange()
+            self?.notifyChange(id)
         }
         if folder.includeSubfolders {
             guard let cancel = Self.watchRecursively(folder.path, fire) else { return }
-            watchers[id] = (cancel, true)
+            watchers[id] = (cancel, true, folder.path)
             return
         }
         let fd = open(folder.path, O_EVTONLY)
         guard fd >= 0 else { return }
-        let src = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete], queue: .main)
+        let src = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete, .revoke], queue: .main)
         src.setEventHandler { [weak self, weak src] in
-            // フォルダ自体が消えた・移ったときは見張りをやめる。次に一覧を読むときに張り直す
-            if let src, !src.data.intersection([.delete, .rename]).isEmpty {
+            // フォルダ自体が消えた・移った・ディスクが外れたときは見張りをやめる。次に一覧を読むときに張り直す
+            if let src, !src.data.intersection([.delete, .rename, .revoke]).isEmpty {
                 src.cancel()
                 self?.watchers.removeValue(forKey: id)
             }
@@ -240,7 +254,7 @@ final class FolderService {
         }
         src.setCancelHandler { close(fd) }
         src.resume()
-        watchers[id] = ({ src.cancel() }, false)
+        watchers[id] = ({ src.cancel() }, false, folder.path)
     }
 
     /// FSEvents で、下の階層を含めて見張る。止める処理を返す
@@ -266,11 +280,13 @@ final class FolderService {
         }
     }
 
-    func stopWatching(except ids: Set<UUID>) {
-        for (id, w) in watchers where !ids.contains(id) {
-            w.cancel()
-            watchers.removeValue(forKey: id)
+    /// owner への知らせをやめる。知らせる相手がいなくなったフォルダは、見張りも止める
+    func stopWatching(owner: WatchOwner = .panel, except ids: Set<UUID>) {
+        for id in Array(changeHandlers.keys) where !ids.contains(id) {
+            changeHandlers[id]?.removeValue(forKey: owner)
+            guard changeHandlers[id]?.isEmpty ?? true else { continue }
             changeHandlers.removeValue(forKey: id)
+            watchers.removeValue(forKey: id)?.cancel()
         }
     }
 
@@ -388,6 +404,20 @@ enum FileWriter {
             items.append(p)
         }
         pb.writeObjects(items)
+    }
+
+    /// ファイルの ⌘C: クリップボードに残し、ファイルタブにも記録する（SPEC 5.7）
+    static func copyAndRecord(_ urls: [URL]) {
+        let model = AppModel.shared
+        let change = ClipboardMonitor.shared.writeOwn { pb in
+            pb.clearContents()
+            write(urls, to: pb)
+        }
+        if model.settings.recordFiles {
+            model.add(.files(paths: urls.map(\.path), sourceBundleID: Bundle.main.bundleIdentifier, sourceAppName: ClipItem.ownSourceName),
+                      imageData: nil, changeCount: change)
+        }
+        HUD.shared.show(urls.count == 1 ? L("ファイルをコピーしました", "Copied the file") : L("\(urls.count) 個のファイルをコピーしました", "Copied \(urls.count) files"), duration: 1.2)
     }
 }
 

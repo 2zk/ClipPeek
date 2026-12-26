@@ -242,17 +242,7 @@ extension PanelController {
             close()
             SnippetExpander.copy(snippets)
         } else if !selectedFiles.isEmpty {
-            // フォルダタブの ⌘C: クリップボードに残し、ファイルタブにも記録する（SPEC 5.7）
-            let urls = selectedFiles.map(\.url)
-            let change = ClipboardMonitor.shared.writeOwn { pb in
-                pb.clearContents()
-                FileWriter.write(urls, to: pb)
-            }
-            if model.settings.recordFiles {
-                model.add(.files(paths: urls.map(\.path), sourceBundleID: Bundle.main.bundleIdentifier, sourceAppName: ClipItem.ownSourceName),
-                          imageData: nil, changeCount: change)
-            }
-            HUD.shared.show(urls.count == 1 ? L("ファイルをコピーしました", "Copied the file") : L("\(urls.count) 個のファイルをコピーしました", "Copied \(urls.count) files"), duration: 1.2)
+            FileWriter.copyAndRecord(selectedFiles.map(\.url))
         }
     }
 
