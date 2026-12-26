@@ -24,7 +24,8 @@ rm -rf "$DIR"
 mkdir -p "$DIR"
 CLIPPEEK_VERSION=99.0.0 CLIPPEEK_BUILD=999999 scripts/build-app.sh --dev-build
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$DIR/ClipPeek-99.0.0.zip"
-printf '# ClipPeek 99.0.0\n\n- 更新の試験\n' > "$DIR/ClipPeek-99.0.0.md"
+# 配布するノート（docs/RELEASING.md の見本）と同じ形にして、更新の案内での見え方も確かめる
+printf '## 変わったこと\n\n- 更新の試験\n\n## Changed\n\n- Update test\n\n[すべての変更 / Full changelog](https://github.com/2zk/ClipPeek/releases)\n' > "$DIR/ClipPeek-99.0.0.md"
 # 展開したアプリの控えを ~/Library/Caches に残さないよう、別の場所をホームとして渡す
 printf '%s' "${KEYS#* }" | CFFIXED_USER_HOME="$PWD/build/update-test-home" .build/artifacts/sparkle/Sparkle/bin/generate_appcast --ed-key-file - \
   --download-url-prefix "http://127.0.0.1:$PORT/" --release-notes-url-prefix "http://127.0.0.1:$PORT/" --maximum-deltas 0 "$DIR"

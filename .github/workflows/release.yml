@@ -24,7 +24,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: タグと設定を確かめる
+      - name: タグとリリースノートと設定を確かめる
         env:
           SIGNING_CERT_P12_BASE64: ${{ secrets.SIGNING_CERT_P12_BASE64 }}
           SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
@@ -33,6 +33,7 @@ jobs:
         run: |
           set -euo pipefail
           scripts/release/check-tag.sh "$GITHUB_REF_NAME"
+          scripts/release/notes.sh "${GITHUB_REF_NAME#v}"
           source scripts/release/lib.sh
           check_config
           for name in SIGNING_CERT_P12_BASE64 SIGNING_CERT_PASSWORD SPARKLE_ED_PRIVATE_KEY; do
@@ -79,11 +80,7 @@ jobs:
         run: CLIPPEEK_SIGN_KEYCHAIN="$RUNNER_TEMP/release.keychain-db" scripts/release/build.sh "$VERSION"
 
       - name: リリースノートを作る
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api --method POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
-            -f tag_name="$GITHUB_REF_NAME" --jq .body > "dist/ClipPeek-$VERSION.md"
+        run: scripts/release/notes.sh "$VERSION" > "dist/ClipPeek-$VERSION.md"
 
       - name: 更新情報を作る
         env:

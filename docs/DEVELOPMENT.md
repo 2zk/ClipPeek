@@ -17,6 +17,7 @@
 | `Tests/ClipPeekCoreTests` | 試験 |
 | `scripts` | アプリの組み立て、アップデートの試験、アイコンの作成 |
 | `scripts/release` | 配布版の作成と検査。手順は [RELEASING.md](RELEASING.md) |
+| `docs/releases` | 版ごとのリリースノート（0.9.2 から）。書き方は [RELEASING.md](RELEASING.md) |
 
 ## ビルドと起動
 
