@@ -238,6 +238,20 @@ struct SnippetEditorView: View {
     @ObservedObject var model: SnippetEditorModel
     @FocusState private var listFocused: Bool
 
+    // ボタンの文字を「…」で省略しないよう、どれも fixedSize にする
+    @ViewBuilder private var arrangeButtons: some View {
+        Button("↑") { model.move(-1) }.fixedSize()
+        Button("↓") { model.move(1) }.fixedSize()
+        Button(L("削除", "Delete")) { model.deleteSelected() }.disabled(model.selection == nil).fixedSize()
+    }
+
+    @ViewBuilder private var fileButtons: some View {
+        Button(L("読み込む…", "Import…")) { model.importFile() }.fixedSize()
+            .help(L("ClipPeek で書き出したファイルか、Clipy の XML から読み込んで足します", "Adds snippets from a file exported by ClipPeek or a Clipy XML file"))
+        Button(L("書き出す…", "Export…")) { model.exportFile() }.fixedSize()
+            .help(L("すべてのスニペットをファイルに書き出します（ショートカットは含みません）", "Exports all snippets to a file (shortcuts not included)"))
+    }
+
     var body: some View {
         HSplitView {
             VStack(spacing: 0) {
@@ -277,27 +291,29 @@ struct SnippetEditorView: View {
                 }
                 .focused($listFocused)
                 .onAppear { listFocused = true }
-                // 2 段の間も空ける（余白がないと、上下のボタンがくっついて見える）
-                VStack(spacing: 8) {
+                // 段の間も空ける（余白がないと、上下のボタンがくっついて見える）
+                VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Button(L("フォルダを追加", "Add Folder")) { model.addFolder() }
-                        Button(L("スニペットを追加", "Add Snippet")) { model.addSnippet() }
-                        Spacer()
-                        Button("↑") { model.move(-1) }
-                        Button("↓") { model.move(1) }
-                        Button(L("削除", "Delete")) { model.deleteSelected() }.disabled(model.selection == nil)
+                        Button(L("フォルダを追加", "Add Folder")) { model.addFolder() }.fixedSize()
+                        Button(L("スニペットを追加", "Add Snippet")) { model.addSnippet() }.fixedSize()
                     }
-                    HStack {
-                        Button(L("読み込む…", "Import…")) { model.importFile() }
-                            .help(L("ClipPeek で書き出したファイルか、Clipy の XML から読み込んで足します", "Adds snippets from a file exported by ClipPeek or a Clipy XML file"))
-                        Button(L("書き出す…", "Export…")) { model.exportFile() }
-                            .help(L("すべてのスニペットをファイルに書き出します（ショートカットは含みません）", "Exports all snippets to a file (shortcuts not included)"))
-                        Spacer()
+                    // 欄が狭いときは 2 段に分ける
+                    ViewThatFits(in: .horizontal) {
+                        HStack {
+                            arrangeButtons
+                            Spacer(minLength: 8)
+                            fileButtons
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack { arrangeButtons }
+                            HStack { fileButtons }
+                        }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(8)
             }
-            .frame(minWidth: 240)
+            .frame(minWidth: 260)
 
             Group {
                 if let folder = model.selectedFolder {
@@ -365,6 +381,6 @@ struct SnippetEditorView: View {
             .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         // 窓いっぱいに広げる（中身の高さに合わせて縮めない）
-        .frame(minWidth: 600, maxWidth: .infinity, minHeight: 360, maxHeight: .infinity)
+        .frame(minWidth: 620, maxWidth: .infinity, minHeight: 360, maxHeight: .infinity)
     }
 }

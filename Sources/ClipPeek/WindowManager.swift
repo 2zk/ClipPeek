@@ -193,7 +193,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
             host.sizingOptions = []
             let w = NSWindow(contentViewController: host)
             w.title = L("スニペットの編集", "Edit Snippets")
-            w.contentMinSize = NSSize(width: 600, height: 360)
+            w.contentMinSize = NSSize(width: 620, height: 360)
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             w.setContentSize(NSSize(width: 720, height: 480))
             w.isReleasedWhenClosed = false
