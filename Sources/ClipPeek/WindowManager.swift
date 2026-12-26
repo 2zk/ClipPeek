@@ -189,11 +189,12 @@ final class WindowManager: NSObject, NSWindowDelegate {
     func showSnippets() {
         if snippetsWindow == nil {
             let host = NSHostingController(rootView: SnippetEditorView(model: SnippetEditorModel()))
-            // 選んだものによって中身の高さが変わっても、窓の大きさは変えない
-            host.sizingOptions = []
+            // 選んだものによって中身の高さが変わっても、窓の大きさは変えない。
+            // 最小の大きさだけは SnippetEditorView の frame から決める。
+            // [] にすると、窓を出したときに contentMinSize が 0 に戻され、使えない大きさまで縮められてしまう
+            host.sizingOptions = [.minSize]
             let w = NSWindow(contentViewController: host)
             w.title = L("スニペットの編集", "Edit Snippets")
-            w.contentMinSize = NSSize(width: 620, height: 360)
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             w.setContentSize(NSSize(width: 720, height: 480))
             w.isReleasedWhenClosed = false
