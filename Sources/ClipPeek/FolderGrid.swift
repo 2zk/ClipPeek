@@ -126,6 +126,7 @@ final class GridCell: NSCollectionViewItem {
 
     /// 画像タブの項目（SPEC 5.1）
     func configure(_ item: ClipItem, side: CGFloat) {
+        FileTracker.shared.follow(item)
         singleLine.isActive = true
         nameLabel2.stringValue = ""
         if let name = item.name {

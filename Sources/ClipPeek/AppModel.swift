@@ -264,7 +264,7 @@ final class AppModel {
         NotificationCenter.default.post(name: .historyChanged, object: nil)
     }
 
-    private func scheduleSave() {
+    func scheduleSave() {
         saveWork?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.saveNow() }
         saveWork = work
@@ -937,7 +937,9 @@ final class AppModel {
     func thumbnailAsync(for item: ClipItem, size: CGFloat, ready: @escaping (NSImage) -> Void) -> NSImage? {
         // 大きさごとに持つ（一覧の小さいものと、プレビューの大きいものを取り違えない）
         // 注釈で画像を差し替えたとき、作りかけだった前の絵を新しいものとして覚えないよう、中身の id も入れる
-        let key = "\(item.id.uuidString)-\(item.imageBlobID?.uuidString ?? "")-\(Int(size))"
+        // 複数の画像ファイルは、移動先が分かったら作り直すように、今のパスも入れる
+        let moved = (item.files ?? []).compactMap(\.currentPath).joined(separator: "\n")
+        let key = "\(item.id.uuidString)-\(item.imageBlobID?.uuidString ?? "")-\(Int(size))-\(moved)"
         if let t = thumbCache.object(forKey: key as NSString) { return t }
         guard !thumbFailed.contains(key) else { return nil }
         if thumbWaiting[key] != nil {
@@ -1035,6 +1037,12 @@ final class AppModel {
                 NotificationCenter.default.post(name: .fileImageSaved, object: item.id)
             }
         }
+    }
+
+    /// 移動を追った結果を入れる（FileTracker）。覚えただけのときは、見た目が変わらないので描き直さない
+    func updateTrackedFiles(_ item: ClipItem, redraw: Bool) {
+        history.update(item)
+        if redraw { historyDidChange() } else { scheduleSave() }
     }
 
     /// ファイルの今のパスを確かめる。見つからなければ false。まだ分からないものは、あるものとして扱う

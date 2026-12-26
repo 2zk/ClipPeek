@@ -29,7 +29,7 @@ final class FileProbe {
     private var mounts: (paths: [String], at: Date)?
 
     /// 確かめるだけで長く待たされうるか
-    private func mayBlock(_ path: String) -> Bool {
+    func mayBlock(_ path: String) -> Bool {
         if mounts == nil || Date().timeIntervalSince(mounts!.at) > 2 { mounts = (Self.mountedPaths(), Date()) }
         return VolumePaths.mayBlock(path, mounts: mounts!.paths)
     }

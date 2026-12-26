@@ -65,6 +65,8 @@ extension AppModel {
             let item = ClipItem.files(paths: urls.map(\.path), sourceBundleID: bundleID, sourceAppName: appName)
             if skipByOncePause() { return }
             let id = add(item, imageData: nil, changeCount: changeCount)
+            // 後で移動や名前の変更をされても追えるように、今の場所を覚える（SPEC 5.10）
+            if let id { FileTracker.shared.remember(id) }
             // 元のファイルが消えても見られるよう、画像ファイルの中身をすぐに保存しておく（SPEC 5.10）。
             // ただし、読む許可を求められることのある場所は、コピーした瞬間には読まず、パネルで表示したときに読む
             if let id, let saved = history.item(id: id), let f = saved.files?.first,

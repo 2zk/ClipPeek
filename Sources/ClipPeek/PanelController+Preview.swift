@@ -306,14 +306,17 @@ extension PanelController {
             previewInfo.stringValue = "\(item.imageWidth ?? 0)×\(item.imageHeight ?? 0) px　\(bytes)　\(app)　\(when)"
         case .file:
             let files = item.files ?? []
+            FileTracker.shared.follow(item)
             model.ensureFileImageSaved(item)
             if files.count == 1, let f = files.first { setPreviewTitle(f.fileName, path: f.effectivePath) }
             if files.count == 1, let f = files.first, f.isImageFile, let img = model.image(for: model.history.item(id: item.id) ?? item) {
                 previewTextScroll.isHidden = true
                 previewImage.isHidden = false
                 previewImage.image = img
+                // 移動したものは、コピーしたときのパスを出す（今のパスは一覧に出ている）
                 previewInfo.stringValue = model.fileExists(f)
-                    ? Self.folderText(f.effectivePath)
+                    ? (f.currentPath == nil ? Self.folderText(f.effectivePath)
+                        : L("コピーしたとき: ", "When copied: ") + (f.originalPath as NSString).abbreviatingWithTildeInPath)
                     : L("元のファイルは見つかりません。保存しておいた画像を表示しています", "Original file not found. Showing the saved image")
                 return
             }

@@ -184,6 +184,7 @@ final class RowCell: NSTableCellView {
                 setAccessibilityLabel(L("画像、\(item.imageWidth ?? 0)×\(item.imageHeight ?? 0) ピクセル\(words)、\(when)", "Image, \(item.imageWidth ?? 0)×\(item.imageHeight ?? 0) pixels\(words), \(when)"))
             case .file:
                 let files = item.files ?? []
+                FileTracker.shared.follow(item)
                 let missing = !files.contains { model.fileExists($0) }
                 if item.isAllImageFiles, files.count == 1 {
                     iconSize.constant = 48
