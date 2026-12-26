@@ -323,6 +323,13 @@ final class FolderService {
     /// ゴミ箱に入れている途中のファイル。終わるまで取り消しの記録に入らない
     private(set) var trashing: Set<URL> = []
 
+    /// ゴミ箱に入れている途中なら、知らせて true を返す。今取り消すと、その前に消したものを戻してしまう
+    func refusesUndoWhileTrashing() -> Bool {
+        guard !trashing.isEmpty else { return false }
+        HUD.shared.show(L("ゴミ箱に入れている途中です。終わってから取り消してください", "Still moving files to the Trash. Undo when it finishes"), duration: 1.5)
+        return true
+    }
+
     func trash(_ urls: [URL], completion: @escaping @MainActor (Bool) -> Void) {
         trashing.formUnion(urls)
         NSWorkspace.shared.recycle(urls) { [weak self] moved, error in

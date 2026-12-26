@@ -190,6 +190,7 @@ extension PanelController {
 
     /// 履歴の削除とゴミ箱を、どのタブで行ったかにかかわらず、新しいものから 1 つずつ取り消す（SPEC 5.9）
     func undoLast() {
+        if FolderService.shared.refusesUndoWhileTrashing() { return }
         let next = model.undoJournal.popNext { [model] kind in
             switch kind {
             case .historyDelete: return model.history.hasUndoableDelete()

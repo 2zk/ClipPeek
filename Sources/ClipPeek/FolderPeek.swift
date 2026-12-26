@@ -524,11 +524,7 @@ final class FolderPeekController: NSObject {
     /// （パネルの undoLast は、パネルのタブを切り替えるので使わない）
     private func undoTrash() {
         let service = FolderService.shared
-        // 終わるまで記録に入らないので、今取り消すと、その前に消したものを戻してしまう
-        guard service.trashing.isEmpty else {
-            HUD.shared.show(L("ゴミ箱に入れている途中です。終わってから取り消してください", "Still moving files to the Trash. Undo when it finishes"), duration: 1.5)
-            return
-        }
+        if service.refusesUndoWhileTrashing() { return }
         guard service.canUndoTrash else {
             HUD.shared.show(L("戻せるファイルはありません", "No files to put back"), duration: 1.5)
             return

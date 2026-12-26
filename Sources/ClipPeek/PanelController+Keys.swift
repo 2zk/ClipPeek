@@ -101,8 +101,9 @@ extension PanelController {
         case (kVK_ANSI_Slash, [.command]), (kVK_ANSI_Slash, [.command, .shift]): showKeyHelp(); return true
         case (kVK_ANSI_Z, [.command]):
             // ⌘Z は、検索欄への入力と項目の削除・ゴミ箱を、行った順に新しいものから取り消す（SPEC 5.9）。
-            // 最後の入力より後に削除などをしていれば、そちらを先に戻す。そうでなければ検索欄の入力を戻す
-            guard searchEmpty || (model.undoJournal.newestSerial ?? 0) > (searchEditSerials.last ?? 0) else {
+            // 最後の入力より後に削除などをしていれば、そちらを先に戻す。そうでなければ検索欄の入力を戻す。
+            // ゴミ箱に入れている途中は、まだ記録がなく順番がわからないので、undoLast で断る
+            guard searchEmpty || !FolderService.shared.trashing.isEmpty || (model.undoJournal.newestSerial ?? 0) > (searchEditSerials.last ?? 0) else {
                 undoingSearch = true
                 // 取り消すものがなく変化が起きなかったときに、次の入力を取り消しと数えないよう戻す
                 DispatchQueue.main.async { [weak self] in self?.undoingSearch = false }
