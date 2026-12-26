@@ -1063,4 +1063,21 @@ final class SnippetSyncTests: XCTestCase {
         XCTAssertFalse(String(decoding: exported, as: UTF8.self).contains("deleted"))
         XCTAssertEqual(try SnippetSync.readFile(exported).deleted, [])
     }
+
+    /// Snippet に項目を足したのに同期や読み込みの写しに足し忘れると、その項目が黙って消える。
+    /// ここの数が合わなくなったら、SnippetSync の SnippetRecord にも足し、下の full に既定でない値を入れる
+    func testSyncAndImportKeepEveryField() throws {
+        let full = Snippet(title: "題", body: "本文", enabled: false, shortcut: KeyShortcut(keyCode: 0, modifiers: KeyShortcut.control, keyLabel: "a"),
+                           raw: true, rtf: Data([1]), imagePNG: Data([2]))
+        XCTAssertEqual(Mirror(reflecting: full).children.count, 8)
+        let lib = SnippetLibrary(folders: [SnippetFolder(title: "F", snippets: [full])])
+        XCTAssertEqual(SnippetSync.merge(base: nil, local: lib, remote: SnippetLibrary(), remoteDeleted: []).merged, lib)
+        // 読み込みでは、id を振り直してショートカットを外すだけ
+        var imported = try XCTUnwrap(SnippetTransfer.importing(SnippetTransfer.export(lib)).first?.snippets.first)
+        XCTAssertNotEqual(imported.id, full.id)
+        XCTAssertNil(imported.shortcut)
+        imported.id = full.id
+        imported.shortcut = full.shortcut
+        XCTAssertEqual(imported, full)
+    }
 }

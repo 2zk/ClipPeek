@@ -42,14 +42,24 @@ public enum PauseState: Equatable, Sendable {
         }
     }
 
-    /// コピーを 1 回取り込むときに呼ぶ。記録しないなら true を返す。
-    /// 「次の 1 回だけ」はここで使い切り、時間の過ぎた一時停止はここで解く。
-    public mutating func consumeOnCapture(now: Date = Date()) -> Bool {
-        if isActive(at: now) {
-            if self == .once { self = .none }
-            return true
+    /// コピーの取り込みを始めるときに呼ぶ。取り込まずに止めるなら true を返す。時間の過ぎた一時停止は、ここで解く。
+    /// 「次の 1 回だけ」はここでは止めず、実際に記録するところで使い切る（useOnce）。
+    /// 機密の印などで、もともと記録しないコピーで使い切ると、利用者が記録したくなかった次のコピーが記録されてしまうため
+    public mutating func stopsCapture(now: Date = Date()) -> Bool {
+        switch self {
+        case .none, .once: return false
+        case .indefinite: return true
+        case .until(let end):
+            if end > now { return true }
+            self = .none
+            return false
         }
-        if case .until = self { self = .none }
-        return false
+    }
+
+    /// 「次の 1 回だけ」を、記録するはずだったコピーで使い切る。使い切って記録しないなら true を返す
+    public mutating func useOnce() -> Bool {
+        guard self == .once else { return false }
+        self = .none
+        return true
     }
 }

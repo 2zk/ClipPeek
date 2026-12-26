@@ -76,11 +76,14 @@ final class SettingsViewModel: ObservableObject {
         if visible {
             s.hiddenTabs.removeAll { $0 == key }
         } else {
-            // すべてのタブを隠すことはできない
-            let shown = tabEntries.filter { isTabVisible($0.key) }
-            guard shown.count > 1, !s.hiddenTabs.contains(key) else { return }
+            guard canHideTab(key) else { return }
             s.hiddenTabs.append(key)
         }
+    }
+
+    /// すべてのタブを隠すことはできない
+    func canHideTab(_ key: String) -> Bool {
+        isTabVisible(key) && tabEntries.filter { isTabVisible($0.key) }.count > 1
     }
 }
 
@@ -498,7 +501,7 @@ struct SettingsView: View {
                         Button(visible ? L("隠す", "Hide") : L("表示する", "Show")) { model.setTab(e.key, visible: !visible) }
                             .frame(minWidth: 64)
                             // すべてのタブは隠せない。最後の 1 つは押せないようにする
-                            .disabled(visible && entries.filter { model.isTabVisible($0.key) }.count <= 1)
+                            .disabled(visible && !model.canHideTab(e.key))
                             .accessibilityLabel(visible ? L("\(e.title)をパネルで隠す", "Hide \(e.title) in the panel") : L("\(e.title)をパネルに表示する", "Show \(e.title) in the panel"))
                     }
                 }

@@ -72,6 +72,12 @@ public enum CaptureRules {
     public static func ownTextSkipReason(_ text: String, pause: PauseState, now: Date = Date(), maxLength: Int,
                                          excludeSensitive: Bool, extraPatterns: [String]) -> PrivacyFilter.Reason? {
         if pause.isActive(at: now) { return .paused }
+        return textSkipReason(text, maxLength: maxLength, excludeSensitive: excludeSensitive, extraPatterns: extraPatterns)
+    }
+
+    /// 文字の中身から、履歴に記録しない理由（大きさの上限と、秘密に見える形）。
+    /// ほかのアプリでのコピーと ClipPeek 自身が出した文字で、同じ条件を使う
+    public static func textSkipReason(_ text: String, maxLength: Int, excludeSensitive: Bool, extraPatterns: [String]) -> PrivacyFilter.Reason? {
         if text.count > maxLength { return .tooLarge }
         if excludeSensitive, PrivacyFilter.looksSensitive(text, extraPatterns: extraPatterns) { return .pattern }
         return nil

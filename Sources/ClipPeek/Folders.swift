@@ -500,7 +500,7 @@ final class LazyImageFileProvider: NSObject, NSPasteboardItemDataProvider {
         guard let data = try? Data(contentsOf: url) else { return }
         if type == nativeType {
             // 拡張子が .png でも中身が別の形式のときは、PNG にして渡す
-            if type == .png, !data.isPNG, let png = NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:]) {
+            if type == .png, !data.isPNG, let png = ImageCodec.png(data)?.data {
                 item.setData(png, forType: type)
             } else {
                 item.setData(data, forType: type)

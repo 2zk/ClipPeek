@@ -58,7 +58,10 @@ public enum SnippetTransfer {
         let fresh = folders.map { f -> SnippetFolder in
             SnippetFolder(title: f.title, enabled: f.enabled,
                           snippets: f.snippets.map {
-                              Snippet(title: $0.title, body: $0.body, enabled: $0.enabled, raw: $0.raw, rtf: $0.rtf, imagePNG: $0.imagePNG)
+                              var s = $0
+                              s.id = UUID()
+                              s.shortcut = nil
+                              return s
                           })
         }.filter { !$0.snippets.isEmpty || !$0.title.isEmpty }
         if fresh.allSatisfy({ $0.snippets.isEmpty }) { throw ImportError.empty }

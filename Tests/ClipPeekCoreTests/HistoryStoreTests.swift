@@ -1,0 +1,240 @@
+import XCTest
+@testable import ClipPeekCore
+
+final class HistoryStoreTests: XCTestCase {
+    /// 読み込んだ項目は、用意している間に入った同じ内容を重ねず、ピン留めを今のものの後ろに並べる
+    func testAddImported() {
+        func item(_ s: String, pin: Int? = nil) -> ClipItem {
+            var i = ClipItem(kind: .text, text: s, contentHash: s)
+            i.pinned = pin != nil
+            i.pinOrder = pin ?? 0
+            return i
+        }
+        let store = HistoryStore(items: [item("今", pin: 3), item("同じ")])
+        let added = store.addImported([item("後", pin: 9), item("同じ"), item("普通"), item("先", pin: 1)])
+        XCTAssertEqual(added.map(\.text), ["後", "普通", "先"])
+        XCTAssertEqual(store.items.count, 5)
+        XCTAssertEqual(store.items.filter(\.pinned).sorted { $0.pinOrder < $1.pinOrder }.map(\.text), ["今", "先", "後"])
+    }
+
+    /// 裏で変換してから加えた画像は、コピーした時刻の位置に並ぶ
+    func testLateItemKeepsCopiedOrder() {
+        let store = HistoryStore()
+        let t = Date(timeIntervalSince1970: 1_000)
+        store.add(ClipItem(kind: .text, text: "後でコピー", contentHash: "2"), now: t.addingTimeInterval(1))
+        store.add(ClipItem(kind: .image, contentHash: "1"), now: t)
+        XCTAssertEqual(store.list(tab: nil).map(\.contentHash), ["2", "1"])
+    }
+
+    /// 「直近を消す」を取り消した後にまた消した項目は、⌘Z で戻せる間、画像を残す対象に入る
+    func testIDsInUseIncludesItemsHeldForUndo() {
+        let a = ClipItem(kind: .text, text: "a", contentHash: "a")
+        let store = HistoryStore(items: [a])
+        let removed = store.clear(since: nil)
+        XCTAssertFalse(store.idsInUse.contains(a.id))
+        store.restore(removed)
+        XCTAssertTrue(store.idsInUse.contains(a.id))
+        store.delete([a.id])
+        XCTAssertTrue(store.items.isEmpty)
+        XCTAssertTrue(store.idsInUse.contains(a.id))
+        store.discardUndo()
+        XCTAssertFalse(store.idsInUse.contains(a.id))
+    }
+
+    func text(_ s: String, at date: Date = Date()) -> ClipItem {
+        ClipItem(kind: .text, createdAt: date, text: s, contentHash: "t:" + s)
+    }
+
+    func testDuplicateMovesToTop() {
+        let store = HistoryStore()
+        let t0 = Date(timeIntervalSince1970: 1000)
+        let r1 = store.add(text("a"), now: t0)
+        store.add(text("b"), now: t0.addingTimeInterval(1))
+        let r3 = store.add(text("a"), now: t0.addingTimeInterval(2))
+        guard case .added(let id1) = r1, case .movedExisting(let id3) = r3 else { return XCTFail() }
+        XCTAssertEqual(id1, id3)
+        XCTAssertEqual(store.items.count, 2)
+        XCTAssertEqual(store.list(tab: .text).map(\.text), ["a", "b"])
+    }
+
+    func testDuplicateOfPinnedKeepsPinned() {
+        let store = HistoryStore()
+        guard case .added(let id) = store.add(text("a")) else { return XCTFail() }
+        store.add(text("b"))
+        store.togglePin([id])
+        store.rename(id, to: "名前")
+        let r = store.add(text("a"))
+        XCTAssertEqual(r, .matchedPinned(id))
+        XCTAssertEqual(store.items.count, 2)
+        XCTAssertEqual(store.item(id: id)?.name, "名前")
+        XCTAssertEqual(store.list(tab: .text).first?.id, id)
+    }
+
+    func testKeepDuplicates() {
+        let store = HistoryStore(keepDuplicates: true)
+        store.add(text("a"))
+        store.add(text("a"))
+        XCTAssertEqual(store.items.count, 2)
+    }
+
+    func testTabsAndImageFiles() {
+        let store = HistoryStore()
+        store.add(text("x"))
+        store.add(ClipItem(kind: .file, files: [FileRef(originalPath: "/tmp/写真.png")], contentHash: "f1"))
+        store.add(ClipItem(kind: .file, files: [FileRef(originalPath: "/tmp/資料.pdf")], contentHash: "f2"))
+        store.add(ClipItem(kind: .image, contentHash: "i1"))
+        XCTAssertEqual(store.list(tab: .text).count, 1)
+        XCTAssertEqual(store.list(tab: .image).count, 2)
+        XCTAssertEqual(store.list(tab: .file).count, 2)
+    }
+
+    func testSearchByPathAndKana() {
+        let store = HistoryStore()
+        store.add(ClipItem(kind: .file, files: [FileRef(originalPath: "/Users/me/Documents/案件A/見積書_v3.pdf")], contentHash: "f"))
+        store.add(text("カタカナのテキスト"))
+        XCTAssertEqual(store.list(tab: .file, query: "案件A").count, 1)
+        XCTAssertEqual(store.list(tab: .text, query: "かたかな").count, 1)
+        XCTAssertEqual(store.list(tab: .text, query: "ＴＥＸＴ テキスト").count, 0)
+        XCTAssertEqual(store.list(tab: .text, query: "テキスト カタ").count, 1)
+    }
+
+    func testPruneKeepsPinned() {
+        let store = HistoryStore(limits: HistoryLimits(maxTextCount: 2))
+        let now = Date()
+        guard case .added(let old) = store.add(text("old"), now: now.addingTimeInterval(-100)) else { return XCTFail() }
+        store.togglePin([old])
+        store.add(text("1"), now: now.addingTimeInterval(-3))
+        store.add(text("2"), now: now.addingTimeInterval(-2))
+        store.add(text("3"), now: now.addingTimeInterval(-1))
+        let removed = store.prune(now: now)
+        XCTAssertEqual(removed.map(\.text), ["1"])
+        XCTAssertNotNil(store.item(id: old))
+        // 期間
+        store.add(text("ancient"), now: now.addingTimeInterval(-40 * 86400))
+        XCTAssertEqual(store.prune(now: now).map(\.text), ["ancient"])
+    }
+
+    func testDeleteUndo() {
+        let store = HistoryStore()
+        guard case .added(let id) = store.add(text("a")) else { return XCTFail() }
+        let now = Date()
+        store.delete([id], now: now)
+        XCTAssertTrue(store.items.isEmpty)
+        XCTAssertEqual(store.undoDelete(now: now.addingTimeInterval(60))?.count, 1)
+        XCTAssertEqual(store.items.count, 1)
+        store.delete([id], now: now)
+        XCTAssertNil(store.undoDelete(now: now.addingTimeInterval(11 * 60)))
+    }
+
+    /// 消した後に同じ内容をまたコピーしてから取り消しても、重複を作らない
+    func testUndoDoesNotCreateDuplicates() {
+        let store = HistoryStore()
+        guard case .added(let a) = store.add(text("同じ")) else { return XCTFail() }
+        store.delete([a])
+        guard case .added(let again) = store.add(text("同じ")) else { return XCTFail() }
+        let r = store.undoDeleteMerging()
+        XCTAssertEqual(r?.restored.count, 0)
+        XCTAssertEqual(r?.dropped.map(\.id), [a])
+        XCTAssertEqual(store.items.map(\.id), [again])
+
+        // 名前を付けた項目は戻し、今ある同じ内容の項目を外す
+        guard case .added(let named) = store.add(text("名前付き")) else { return XCTFail() }
+        store.rename(named, to: "大事")
+        store.delete([named])
+        guard case .added(let copy) = store.add(text("名前付き")) else { return XCTFail() }
+        let q = store.undoDeleteMerging()
+        XCTAssertEqual(q?.restored.map(\.id), [named])
+        XCTAssertEqual(q?.dropped.map(\.id), [copy])
+        XCTAssertEqual(store.items.filter { $0.text == "名前付き" }.map(\.id), [named])
+
+        // 直後の「取り消す」も同じ
+        let removed = store.clear(since: nil)
+        _ = store.add(text("同じ"))
+        let dropped = store.restore(removed)
+        XCTAssertEqual(store.items.filter { $0.text == "同じ" }.count, 1)
+        XCTAssertTrue(dropped.contains { $0.id == again })
+
+        // 重複を残す設定では、そのまま戻す
+        let keep = HistoryStore(keepDuplicates: true)
+        guard case .added(let k) = keep.add(text("x")) else { return XCTFail() }
+        keep.delete([k])
+        _ = keep.add(text("x"))
+        XCTAssertEqual(keep.undoDelete()?.count, 1)
+        XCTAssertEqual(keep.items.count, 2)
+    }
+
+    func testClearRecentKeepsPinnedAndOlder() {
+        let store = HistoryStore()
+        let now = Date()
+        store.add(text("old"), now: now.addingTimeInterval(-3600))
+        guard case .added(let pinned) = store.add(text("pinned"), now: now.addingTimeInterval(-10)) else { return XCTFail() }
+        store.togglePin([pinned])
+        store.add(text("new"), now: now.addingTimeInterval(-5))
+        let removed = store.clear(since: now.addingTimeInterval(-300))
+        XCTAssertEqual(removed.map(\.text), ["new"])
+        XCTAssertEqual(Set(store.items.compactMap(\.text)), ["old", "pinned"])
+    }
+
+    func testMovePinned() {
+        let store = HistoryStore()
+        let items = (0..<4).map { ClipItem(kind: .text, text: "t\($0)", contentHash: ClipItem.textHash("t\($0)")) }
+        for i in items { store.add(i) }
+        store.togglePin(items.map(\.id))
+        func order() -> [String] { store.list(tab: .text).filter(\.pinned).compactMap(\.text) }
+        XCTAssertEqual(order(), ["t0", "t1", "t2", "t3"])
+        store.movePinned([items[3].id], before: items[0].id)
+        XCTAssertEqual(order(), ["t3", "t0", "t1", "t2"])
+        store.movePinned([items[0].id, items[1].id], before: nil)
+        XCTAssertEqual(order(), ["t3", "t2", "t0", "t1"])
+        // 自分の前へは動かさない
+        store.movePinned([items[2].id], before: items[2].id)
+        XCTAssertEqual(order(), ["t3", "t2", "t0", "t1"])
+    }
+
+    func testClearAllDiscardsUndo() {
+        let store = HistoryStore()
+        let a = store.add(ClipItem(kind: .text, text: "a", contentHash: "t:a"))
+        guard case .added(let id) = a else { return XCTFail() }
+        store.delete([id])
+        XCTAssertTrue(store.hasUndoableDelete())
+        XCTAssertEqual(store.discardUndo().map(\.id), [id])
+        XCTAssertNil(store.undoDelete())
+    }
+
+    func testTouchMovesToTopForCopiedOrder() {
+        let store = HistoryStore(sortOrder: .copied)
+        store.add(ClipItem(kind: .text, text: "a", contentHash: "t:a"), now: Date(timeIntervalSince1970: 1))
+        guard case .added(let b) = store.add(ClipItem(kind: .text, text: "b", contentHash: "t:b"), now: Date(timeIntervalSince1970: 2)),
+              case .added(let a) = store.add(ClipItem(kind: .text, text: "c", contentHash: "t:c"), now: Date(timeIntervalSince1970: 3)) else { return XCTFail() }
+        _ = a
+        store.touch(b, now: Date(timeIntervalSince1970: 10))
+        XCTAssertEqual(store.list(tab: .text).first?.text, "b")
+    }
+
+    func testRemoveLeavesNoUndo() {
+        let store = HistoryStore()
+        guard case .added(let id) = store.add(ClipItem(kind: .text, text: "a", contentHash: "t:a")) else { return XCTFail() }
+        store.remove([id])
+        XCTAssertTrue(store.items.isEmpty)
+        XCTAssertFalse(store.hasUndoableDelete())
+    }
+
+    func testClearRangeStart() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+        let now = ISO8601DateFormatter().date(from: "2026-07-20T01:30:00+09:00")!
+        XCTAssertEqual(ClearRange.last(300).since(now: now, calendar: cal), now.addingTimeInterval(-300))
+        XCTAssertEqual(ClearRange.today.since(now: now, calendar: cal), ISO8601DateFormatter().date(from: "2026-07-20T00:00:00+09:00")!)
+        // nil になるのは「すべて」だけ（取り消せない消し方になるため）
+        XCTAssertNil(ClearRange.all.since(now: now, calendar: cal))
+    }
+
+    func testHistoryUndoWindow() {
+        let store = HistoryStore()
+        let now = Date()
+        _ = store.add(ClipItem(kind: .text, text: "a", contentHash: "a"), now: now)
+        store.delete(store.items.map(\.id), now: now)
+        XCTAssertTrue(store.hasUndoableDelete(now: now.addingTimeInterval(60)))
+        XCTAssertFalse(store.hasUndoableDelete(now: now.addingTimeInterval(HistoryStore.undoWindow + 1)))
+    }
+}

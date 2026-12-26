@@ -98,6 +98,26 @@ final class CaptureRulesTests: XCTestCase {
         XCTAssertFalse(CaptureRules.isPDFOnly(types: [pdf, text], string: "文字"))
         XCTAssertFalse(CaptureRules.isPDFOnly(types: [pdf, png], string: nil))
     }
+
+    /// ClipPeek 自身が出した文字も、一時停止・大きさの上限・秘密に見える形に従う
+    func testOwnTextSkipReason() {
+        func reason(_ text: String, _ pause: PauseState = .none, sensitive: Bool = true) -> PrivacyFilter.Reason? {
+            CaptureRules.ownTextSkipReason(text, pause: pause, now: Date(timeIntervalSince1970: 1000), maxLength: 10,
+                                           excludeSensitive: sensitive, extraPatterns: ["社外秘.*"])
+        }
+        XCTAssertNil(reason("こんにちは"))
+        XCTAssertEqual(reason("こんにちは", .indefinite), .paused)
+        XCTAssertEqual(reason("こんにちは", .once), .paused)
+        XCTAssertEqual(reason("こんにちは", .until(Date(timeIntervalSince1970: 2000))), .paused)
+        XCTAssertNil(reason("こんにちは", .until(Date(timeIntervalSince1970: 500))))
+        XCTAssertEqual(reason("12345678901"), .tooLarge)
+        XCTAssertEqual(reason("社外秘です"), .pattern)
+        XCTAssertNil(reason("社外秘です", sensitive: false))
+        // ほかのアプリでのコピーも、一時停止のほかは同じ条件
+        XCTAssertEqual(CaptureRules.textSkipReason("12345678901", maxLength: 10, excludeSensitive: true, extraPatterns: []), .tooLarge)
+        XCTAssertEqual(CaptureRules.textSkipReason("社外秘です", maxLength: 10, excludeSensitive: true, extraPatterns: ["社外秘.*"]), .pattern)
+        XCTAssertNil(CaptureRules.textSkipReason("社外秘です", maxLength: 10, excludeSensitive: false, extraPatterns: ["社外秘.*"]))
+    }
 }
 
 final class ClipItemTests: XCTestCase {
@@ -196,31 +216,50 @@ final class PauseStateTests: XCTestCase {
     func testPauseConsumeOnCapture() {
         let now = Date(timeIntervalSince1970: 1_000_000)
 
-        // 止めていなければ記録する
+        // 止めていなければ取り込む
         var p = PauseState.none
-        XCTAssertFalse(p.consumeOnCapture(now: now))
+        XCTAssertFalse(p.stopsCapture(now: now))
+        XCTAssertFalse(p.useOnce())
         XCTAssertEqual(p, .none)
 
-        // 「次の 1 回だけ」は 1 回で使い切る
+        // 「次の 1 回だけ」は取り込みを始めただけでは使い切らず、記録するところで 1 回だけ使い切る
         p = .once
-        XCTAssertTrue(p.consumeOnCapture(now: now))
+        XCTAssertFalse(p.stopsCapture(now: now))
+        XCTAssertEqual(p, .once)
+        XCTAssertTrue(p.useOnce())
         XCTAssertEqual(p, .none)
-        XCTAssertFalse(p.consumeOnCapture(now: now))
+        XCTAssertFalse(p.useOnce())
 
-        // 時間内は記録せず、状態も変えない
+        // 時間内は取り込まず、状態も変えない
         let end = now.addingTimeInterval(60)
         p = .until(end)
-        XCTAssertTrue(p.consumeOnCapture(now: now))
+        XCTAssertTrue(p.stopsCapture(now: now))
+        XCTAssertFalse(p.useOnce())
         XCTAssertEqual(p, .until(end))
 
-        // 時間が過ぎていれば記録し、一時停止を解く
-        XCTAssertFalse(p.consumeOnCapture(now: end.addingTimeInterval(1)))
+        // 時間が過ぎていれば取り込み、一時停止を解く
+        XCTAssertFalse(p.stopsCapture(now: end.addingTimeInterval(1)))
         XCTAssertEqual(p, .none)
 
-        // 「再開するまで」は何度でも記録しない
+        // 「再開するまで」は何度でも取り込まない
         p = .indefinite
-        XCTAssertTrue(p.consumeOnCapture(now: now))
-        XCTAssertTrue(p.consumeOnCapture(now: now))
+        XCTAssertTrue(p.stopsCapture(now: now))
+        XCTAssertTrue(p.stopsCapture(now: now))
+        XCTAssertFalse(p.useOnce())
         XCTAssertEqual(p, .indefinite)
+    }
+
+    /// 起動し直しても続ける一時停止の保存と復元
+    func testPauseStoredValue() {
+        let now = Date(timeIntervalSince1970: 1000)
+        XCTAssertEqual(PauseState(storedValue: PauseState.indefinite.storedValue, now: now), .indefinite)
+        let until = PauseState.until(Date(timeIntervalSince1970: 2000))
+        XCTAssertEqual(PauseState(storedValue: until.storedValue, now: now), until)
+        // 時間が過ぎたもの、「次の 1 回だけ」、止めていないもの、読めないものは戻さない
+        XCTAssertNil(PauseState(storedValue: until.storedValue, now: Date(timeIntervalSince1970: 3000)))
+        XCTAssertNil(PauseState.once.storedValue)
+        XCTAssertNil(PauseState.none.storedValue)
+        XCTAssertNil(PauseState(storedValue: "until:abc", now: now))
+        XCTAssertNil(PauseState(storedValue: nil, now: now))
     }
 }

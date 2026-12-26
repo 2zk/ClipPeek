@@ -93,7 +93,9 @@ public enum SnippetSync {
         var enabled: Bool
     }
 
-    /// 比べるときの中身（ショートカットは Mac ごとなので入れない）
+    /// 比べるときの中身（ショートカットは Mac ごとなので入れない）。
+    /// Snippet に項目を足したら、ここと下の 2 つの変換にも足す（足さないと、同期のたびにその項目が消える）。
+    /// すでにある項目の形は変えない。copyID が中身から id を作るので、版の違う Mac の間で同じ写しが二重にできてしまう
     private struct SnippetRecord: Equatable, Codable {
         var folderID: UUID
         var title: String
@@ -102,6 +104,20 @@ public enum SnippetSync {
         var raw: Bool
         var rtf: Data?
         var imagePNG: Data?
+
+        init(_ s: Snippet, folderID: UUID) {
+            self.folderID = folderID
+            title = s.title
+            body = s.body
+            enabled = s.enabled
+            raw = s.raw
+            rtf = s.rtf
+            imagePNG = s.imagePNG
+        }
+
+        func snippet(id: UUID, shortcut: KeyShortcut?) -> Snippet {
+            Snippet(id: id, title: title, body: body, enabled: enabled, shortcut: shortcut, raw: raw, rtf: rtf, imagePNG: imagePNG)
+        }
     }
 
     private struct Indexed {
@@ -124,8 +140,7 @@ public enum SnippetSync {
                 var order: [UUID] = []
                 for s in f.snippets where snippets[s.id] == nil {
                     order.append(s.id)
-                    snippets[s.id] = SnippetRecord(folderID: f.id, title: s.title, body: s.body, enabled: s.enabled,
-                                                   raw: s.raw, rtf: s.rtf, imagePNG: s.imagePNG)
+                    snippets[s.id] = SnippetRecord(s, folderID: f.id)
                     if let k = s.shortcut { snippetShortcuts[s.id] = k }
                 }
                 snippetOrder[f.id] = order
@@ -226,11 +241,7 @@ public enum SnippetSync {
             let f = folders[fid]!
             merged.folders.append(SnippetFolder(
                 id: fid, title: f.title, enabled: f.enabled,
-                snippets: list.map { sid in
-                    let s = snippets[sid]!
-                    return Snippet(id: sid, title: s.title, body: s.body, enabled: s.enabled, shortcut: l.snippetShortcuts[sid],
-                                   raw: s.raw, rtf: s.rtf, imagePNG: s.imagePNG)
-                },
+                snippets: list.map { snippets[$0]!.snippet(id: $0, shortcut: l.snippetShortcuts[$0]) },
                 shortcut: l.folderShortcuts[fid]))
         }
 

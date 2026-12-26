@@ -33,17 +33,13 @@ extension AppModel {
         clipboardMovedOn()
         capturingChange = changeCount
         defer { capturingChange = nil }
-        // 変わったときだけ入れ直す（入れ直すと、メニューバーのアイコンなどを描き直す）。
-        // 「次の 1 回だけ」はここでは使い切らず、実際に記録するところで使い切る（skipByOncePause）。
-        // 機密の印などで、もともと記録しないコピーで使い切ると、利用者が記録したくなかった次のコピーが記録されてしまうため
-        if pause != .once {
-            var nextPause = pause
-            let paused = nextPause.consumeOnCapture()
-            if nextPause != pause { pause = nextPause }
-            if paused {
-                noteSkipped(.paused)
-                return
-            }
+        // 変わったときだけ入れ直す（入れ直すと、メニューバーのアイコンなどを描き直す）
+        var nextPause = pause
+        let paused = nextPause.stopsCapture()
+        if nextPause != pause { pause = nextPause }
+        if paused {
+            noteSkipped(.paused)
+            return
         }
         if let reason = PrivacyFilter.check(types: types, skipConcealed: settings.skipConcealed, skipTransient: settings.skipTransient, recordRemote: settings.recordUniversalClipboard) {
             noteSkipped(reason)
@@ -62,8 +58,9 @@ extension AppModel {
         // ファイル
         // 件数が多いと、書かれた直後の 1〜2 ミリ秒だけ、一部のファイルしか見えないことがある（300 件で実測）。
         // 履歴だけ欠けないよう、少し待ってから一覧を読む
-        if settings.recordFiles, types.contains(NSPasteboard.PasteboardType.fileURL.rawValue) { usleep(10_000) }
-        if settings.recordFiles, types.contains(NSPasteboard.PasteboardType.fileURL.rawValue),
+        let recordsFiles = settings.recordFiles && types.contains(CaptureRules.fileURLType)
+        if recordsFiles { usleep(10_000) }
+        if recordsFiles,
            let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
             let item = ClipItem.files(paths: urls.map(\.path), sourceBundleID: bundleID, sourceAppName: appName)
             if skipByOncePause() { return }
@@ -104,11 +101,10 @@ extension AppModel {
         if let h = html, h.utf8.count > 5_000_000 { html = nil }
         if plain == nil, rtf != nil || html != nil { plain = RichText.plainText(rtf: rtf, html: html) }
         if let plain, !plain.isEmpty {
-            if plain.count > settings.maxTextLength { noteSkipped(.tooLarge); return }
-            if settings.excludeSensitivePatterns,
-               PrivacyFilter.looksSensitive(plain, extraPatterns: PrivacyFilter.parsePatterns(settings.customSensitivePatterns)) {
-                noteSkipped(.pattern)
-                if settings.notifyPatternExclusion {
+            if let reason = CaptureRules.textSkipReason(plain, maxLength: settings.maxTextLength, excludeSensitive: settings.excludeSensitivePatterns,
+                                                        extraPatterns: PrivacyFilter.parsePatterns(settings.customSensitivePatterns)) {
+                noteSkipped(reason)
+                if reason == .pattern, settings.notifyPatternExclusion {
                     HUD.shared.show(L("秘密の情報に見える形だったので、履歴に記録しませんでした", "Not added to history because it looked like a secret"))
                 }
                 return
@@ -150,9 +146,8 @@ extension AppModel {
 
     /// 履歴に入れる項目と PNG を作る（裏からも呼ぶ）
     nonisolated private static func imageItem(_ raw: Data, sourceBundleID: String?, appName: String?) -> (item: ClipItem, png: Data)? {
-        guard let rep = NSBitmapImageRep(data: raw),
-              let png = raw.isPNG ? raw : rep.representation(using: .png, properties: [:]) else { return nil }
-        return (.image(png: png, width: rep.pixelsWide, height: rep.pixelsHigh, sourceBundleID: sourceBundleID, sourceAppName: appName), png)
+        guard let (png, width, height) = ImageCodec.png(raw) else { return nil }
+        return (.image(png: png, width: width, height: height, sourceBundleID: sourceBundleID, sourceAppName: appName), png)
     }
 
     /// 変換を終えた画像を履歴に入れる。1 つの画像につき 1 回だけ働く
@@ -172,8 +167,9 @@ extension AppModel {
 
     /// 「次の 1 回だけ記録しない」を、記録するはずだったコピーで使い切る。使い切って記録しないなら true
     private func skipByOncePause() -> Bool {
-        guard pause == .once else { return false }
-        pause = .none
+        var nextPause = pause
+        guard nextPause.useOnce() else { return false }
+        pause = nextPause
         noteSkipped(.paused)
         return true
     }

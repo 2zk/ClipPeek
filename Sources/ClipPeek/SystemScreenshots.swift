@@ -97,11 +97,9 @@ final class SystemScreenshotWatcher {
             guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
                   let size = attrs[.size] as? Int, size <= limit,
                   let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
-                  let rep = NSBitmapImageRep(data: data) else { return }
-            let png = data.isPNG ? data : rep.representation(using: .png, properties: [:])
-            let width = rep.pixelsWide, height = rep.pixelsHigh
+                  let (png, width, height) = ImageCodec.png(data) else { return }
             DispatchQueue.main.async {
-                guard let png, png.count <= limit else { return }
+                guard png.count <= limit else { return }
                 var item = ClipItem.image(png: png, width: width, height: height,
                                           sourceBundleID: "com.apple.screencaptureui", sourceAppName: ClipItem.screenshotSourceName)
                 item.name = (path as NSString).lastPathComponent

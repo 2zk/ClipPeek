@@ -23,6 +23,13 @@ nonisolated enum ImageCodec {
         return CGImageSourceCreateImageAtIndex(src, 0, immediately ? [kCGImageSourceShouldCacheImmediately: true] as CFDictionary : nil)
     }
 
+    /// PNG にしたデータと大きさ（px）。もともと PNG なら、書き直さずにそのまま使う
+    static func png(_ data: Data) -> (data: Data, width: Int, height: Int)? {
+        guard let rep = NSBitmapImageRep(data: data),
+              let png = data.isPNG ? data : rep.representation(using: .png, properties: [:]) else { return nil }
+        return (png, rep.pixelsWide, rep.pixelsHigh)
+    }
+
     /// 画像をファイルの形式で書き出す。dpi を付けると、対応するアプリでは見た目の大きさで出る
     static func encode(_ image: CGImage, typeIdentifier: String, dpi: CGFloat? = nil, quality: Double? = nil) -> Data? {
         let data = NSMutableData()
