@@ -59,6 +59,20 @@ git -C "$WORK/repo" -c user.name=test -c user.email=test@example.invalid commit 
 git -C "$WORK/repo" tag v1.11.0
 must_fail "main に入っていない" check_tag v1.11.0
 
+step "リリースノートを確かめる"
+mkdir "$WORK/notes"
+notes() { GIT_DIR="$WORK/repo/.git" scripts/release/notes.sh "$1" "$WORK/notes"; }
+must_fail "リリースノートがありません" notes 1.11.0
+printf ' \n\n' > "$WORK/notes/1.11.0.md"
+must_fail "リリースノートが空です" notes 1.11.0
+printf -- '- 配布の試験' | tee "$WORK/notes/1.11.0.md" "$WORK/notes/1.9.0.md" > "$WORK/notes/1.12.0.md"
+# 末尾に改行のないノートでも、リンクは箇条書きから離す
+[[ "$(notes 1.11.0)" == "- 配布の試験"$'\n\n['*"/compare/v1.10.0...v1.11.0)" ]] || { echo "リリースノートの中身が違います" >&2; exit 1; }
+# タグを付ける前でも確かめられる
+[[ "$(notes 1.12.0)" == *"/compare/v1.11.0...v1.12.0)" ]] || { echo "前の版が違います" >&2; exit 1; }
+# 初めての版には、比べる相手がない
+[[ "$(notes 1.9.0)" == "- 配布の試験" ]] || { echo "初めての版に差分のリンクが付きました" >&2; exit 1; }
+
 step "使い捨ての証明書と鍵を作る"
 SIGNING_CERT_PASSWORD="$(uuidgen)"
 export SIGNING_CERT_PASSWORD
