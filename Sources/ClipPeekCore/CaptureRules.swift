@@ -108,6 +108,14 @@ public enum CaptureRules {
         return isURL(string) || (trimmed(string).isEmpty && types.contains(urlType))
     }
 
+    /// 「ファイルを記録」がオフのときに記録しない、ファイルのコピーか。
+    /// ファイルのコピーには、ファイル名が文字としても入っている。文字として記録すると、記録しないはずのファイルの名前が残る。
+    /// 画像のほうを記録するコピー（画像の中身があり、文字がないか URL だけ）は止めない
+    public static func isSkippedFile(types: Set<String>, string: String?, recordFiles: Bool, recordImages: Bool) -> Bool {
+        guard !recordFiles, types.contains(fileURLType) else { return false }
+        return !(recordImages && prefersImage(types: types, string: string))
+    }
+
     /// 文字も画像もない PDF だけのコピーか（プレビューなどで範囲をコピーしたもの）
     public static func isPDFOnly(types: Set<String>, string: String?) -> Bool {
         imageType(types) == nil && trimmed(string).isEmpty && types.contains(pdfType)

@@ -201,6 +201,21 @@ final class HistoryStoreTests: XCTestCase {
         XCTAssertNil(store.undoDelete())
     }
 
+    /// 終了時・定期的な消去は、ピン留めだけを残し、前に消したものも ⌘Z で戻せなくする
+    func testClearForMaintenance() {
+        let store = HistoryStore()
+        func add(_ s: String) -> UUID? {
+            guard case .added(let id) = store.add(ClipItem(kind: .text, text: s, contentHash: "t:\(s)")) else { return nil }
+            return id
+        }
+        guard let pinned = add("pinned"), let deleted = add("deleted"), let normal = add("normal") else { return XCTFail() }
+        store.togglePin([pinned])
+        store.delete([deleted])
+        XCTAssertEqual(Set(store.clearForMaintenance().map(\.id)), [deleted, normal])
+        XCTAssertEqual(store.items.map(\.id), [pinned])
+        XCTAssertNil(store.undoDelete())
+    }
+
     func testTouchMovesToTopForCopiedOrder() {
         let store = HistoryStore(sortOrder: .copied)
         store.add(ClipItem(kind: .text, text: "a", contentHash: "t:a"), now: Date(timeIntervalSince1970: 1))

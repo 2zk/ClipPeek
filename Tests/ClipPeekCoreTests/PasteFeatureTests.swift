@@ -14,6 +14,13 @@ final class PasteFeatureTests: XCTestCase {
         XCTAssertEqual(PasteAndDelete.pastedIDs([text, file], unconfirmed: [file.id]), [text.id])
     }
 
+    /// まとめて貼る・コピーするとき、画像は除く。画像だけなら、つなぐものがない
+    func testJoinedItemsLeaveOutImages() {
+        XCTAssertEqual(JoinedItems.count([.text, .file]), 2)
+        XCTAssertEqual(JoinedItems.count([.text, .image, .image]), 1)
+        XCTAssertEqual(JoinedItems.count([.image, .image]), 0)
+    }
+
     func testVolumesThatMayBlock() {
         let mounts = ["/", "/System/Volumes/Data", "/System/Volumes/Preboot", "/Volumes/外付け", "/Users/me/nas"]
         func f(_ p: String) -> Bool { VolumePaths.mayBlock(p, mounts: mounts) }

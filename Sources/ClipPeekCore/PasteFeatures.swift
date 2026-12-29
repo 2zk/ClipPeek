@@ -10,6 +10,12 @@ public enum PasteAndDelete {
     }
 }
 
+/// 複数の項目を、文字につないで貼る・コピーするとき（SPEC 5.7）
+public enum JoinedItems {
+    /// つなげる項目の数。画像は文字にできないので除く。0 なら、つなぐものがない
+    public static func count(_ kinds: [ClipKind]) -> Int { kinds.filter { $0 != .image }.count }
+}
+
 // MARK: - 修飾キーの割り当て（SPEC 5.7）
 
 /// ⇧Return・⌥Return に割り当てる動き

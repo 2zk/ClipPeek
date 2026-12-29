@@ -273,6 +273,10 @@ public final class HistoryStore {
         return removed
     }
 
+    /// 終了時・定期的な消去（SPEC 5.4）。ピン留めだけを残し、⌘Z で戻せないよう取り消しの控えも捨てる。
+    /// 消した項目を、控えにあったものも含めて返す（呼び出し側で中身の画像を消す）
+    public func clearForMaintenance() -> [ClipItem] { clear(since: nil) + discardUndo() }
+
     /// 消した直後の「取り消す」で戻す（10 秒間だけ）。重複のために外した項目を返す（呼び出し側で中身の画像を消す）
     @discardableResult
     public func restore(_ restored: [ClipItem]) -> [ClipItem] {

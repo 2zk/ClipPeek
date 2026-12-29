@@ -80,6 +80,10 @@ extension AppModel {
         let imageType = CaptureRules.imageType(typeSet).map { NSPasteboard.PasteboardType($0) }
         let str = pb.string(forType: .string)
 
+        // ファイルを記録しない設定のときは、ファイルの名前も文字として残さない（SPEC 5.1、5.10）
+        if CaptureRules.isSkippedFile(types: typeSet, string: str, recordFiles: settings.recordFiles, recordImages: settings.recordImages) {
+            return
+        }
         if settings.recordImages, CaptureRules.prefersImage(types: typeSet, string: str), let imageType, let data = pb.data(forType: imageType) {
             captureImage(data, sourceBundleID: bundleID, appName: appName, changeCount: changeCount)
             return

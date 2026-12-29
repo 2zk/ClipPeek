@@ -48,7 +48,7 @@ final class PasteService {
         let delivered = { onPasted?(PasteAndDelete.pastedIDs(items, unconfirmed: unconfirmed)) ?? () }
         if items.count > 1 {
             let joined = joinedText(items)
-            guard !joined.isEmpty else {
+            guard JoinedItems.count(items.map(\.kind)) > 0, !joined.isEmpty else {
                 HUD.shared.show(L("画像はまとめて貼れません。1 つずつ貼ってください", "Images can’t be pasted together. Paste them one at a time"))
                 return
             }
@@ -81,10 +81,14 @@ final class PasteService {
     }
 
     /// ⌘C: 貼り付けずにクリップボードへ戻す。普通のコピーと同じく履歴の先頭に移す。
-    func copyHistoryItems(_ items: [ClipItem], mode: PasteMode = .normal) {
-        guard !items.isEmpty else { return }
+    /// コピーした数を返す。コピーできるものがなければ、クリップボードを変えずに 0 を返す
+    @discardableResult
+    func copyHistoryItems(_ items: [ClipItem], mode: PasteMode = .normal) -> Int {
+        let count = items.count == 1 ? 1 : JoinedItems.count(items.map(\.kind))
+        guard count > 0 else { return 0 }
         if items.count == 1 {
             let item = items[0]
+            if item.kind == .image, model.imageData(for: item) == nil { return 0 }
             let change = ClipboardMonitor.shared.writeOwn { pb in
                 pb.clearContents()
                 ItemWriter.write(item, mode: mode, to: pb)
@@ -104,6 +108,7 @@ final class PasteService {
             }
         }
         model.historyDidChange()
+        return count
     }
 
     /// 選んだ項目をつないだテキスト（画像は入れない）

@@ -239,8 +239,17 @@ extension PanelController {
     func copySelection() {
         let items = selectedItems
         if !items.isEmpty {
-            PasteService.shared.copyHistoryItems(items)
-            HUD.shared.show(items.count == 1 ? L("クリップボードにコピーしました", "Copied to the clipboard") : L("\(items.count) 件をつないでコピーしました", "Copied \(items.count) items joined together"), duration: 1.2)
+            let copied = PasteService.shared.copyHistoryItems(items)
+            if copied == 0 {
+                HUD.shared.show(items.count == 1 ? L("画像を読み込めなかったため、コピーしませんでした", "Couldn’t load the image, so nothing was copied")
+                                : L("画像はまとめてコピーできません。1 つずつコピーしてください", "Images can’t be copied together. Copy them one at a time"))
+            } else if items.count == 1 {
+                HUD.shared.show(L("クリップボードにコピーしました", "Copied to the clipboard"), duration: 1.2)
+            } else if copied < items.count {
+                HUD.shared.show(L("画像は除いて、\(copied) 件をコピーしました", "Copied \(copied) \(copied == 1 ? "item" : "items"), leaving out images"))
+            } else {
+                HUD.shared.show(L("\(copied) 件をつないでコピーしました", "Copied \(copied) items joined together"), duration: 1.2)
+            }
         } else if case .snippet? = selectedRows.first {
             // 貼るときと同じく、選んだスニペットをすべてつなぐ（入力欄があれば尋ねる）
             let snippets = selectedRows.compactMap(\.snippet)

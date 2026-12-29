@@ -480,10 +480,14 @@ final class FolderPeekController: NSObject {
         let urls = urls.filter { !FolderService.shared.trashing.contains($0) }
         guard !urls.isEmpty, confirmView == nil else { return }
         guard alwaysConfirm || model.settings.confirmTrash else { moveToTrash(urls); return }
+        // 右クリックから出したときは、小窓がキーを受けていない。そのままだと、確認に答えるつもりの Return が
+        // 作業中のアプリに届く（チャットでは書きかけを送ってしまう）ので、答えるまでの間だけキーを受ける
+        let borrowsKey = !window.isKeyWindow
         let view = PeekConfirmView(message: FolderService.trashQuestion(urls), offersSuppression: !alwaysConfirm)
         view.onAnswer = { [weak self, weak view] ok in
             let suppress = view?.suppresses ?? false
             self?.closeConfirm()
+            if borrowsKey { self?.giveKeyBack() }
             guard ok else { return }
             if suppress { AppModel.shared.updateSettings { $0.confirmTrash = false } }
             self?.moveToTrash(urls)
@@ -499,6 +503,7 @@ final class FolderPeekController: NSObject {
         ])
         confirmView = view
         folderButton.isEnabled = false
+        if borrowsKey { takeKey() }
         NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [
             .announcement: view.message, .priority: NSAccessibilityPriorityLevel.high.rawValue,
         ])

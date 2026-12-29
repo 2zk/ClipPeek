@@ -746,8 +746,16 @@ final class AppModel {
     /// 読めなかったデータは残す（中にスニペットがあるかもしれず、確かめずに消すと戻せないため）。
     /// クリップボードはそのままにする（コピーした直後に時期が来ても、貼る前に消えないように）
     func clearForMaintenance() {
+        // 一時履歴モードの間は、脇に置いた普段の履歴を消す（一時的な履歴は、モードを終えると消えるので触らない）
+        if let normal = savedHistory {
+            let removed = normal.clearForMaintenance()
+            guard let store, !removed.isEmpty else { return }
+            removed.forEach { imageCache.removeObject(forKey: $0.id as NSUUID) }
+            save(normal.items, to: store, thenDelete: removed.flatMap(\.blobIDs))
+            return
+        }
         pendingCaptures.cancelAll()
-        let removed = history.clear(since: nil) + history.discardUndo()
+        let removed = history.clearForMaintenance()
         guard !removed.isEmpty else { return }
         removed.forEach(discardContent)
         historyDidChange()

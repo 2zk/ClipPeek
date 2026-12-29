@@ -93,6 +93,22 @@ final class CaptureRulesTests: XCTestCase {
         XCTAssertTrue(skip([png, text], "https://example.com/a.png", recordImages: false))
     }
 
+    /// ファイルを記録しない設定では、ファイル名の文字も記録しない
+    func testSkippedFile() {
+        let file = CaptureRules.fileURLType
+        func skip(_ types: Set<String>, _ s: String?, recordFiles: Bool = false, recordImages: Bool = true) -> Bool {
+            CaptureRules.isSkippedFile(types: types, string: s, recordFiles: recordFiles, recordImages: recordImages)
+        }
+        XCTAssertTrue(skip([file, text], "見積書.pdf"))
+        XCTAssertTrue(skip([file], nil))
+        XCTAssertFalse(skip([file, text], "見積書.pdf", recordFiles: true))
+        XCTAssertFalse(skip([text], "見積書.pdf"))
+        // 画像の中身も入っていて文字がなければ、画像として記録する。画像も記録しない設定なら止める
+        XCTAssertFalse(skip([file, png], nil))
+        XCTAssertTrue(skip([file, png], nil, recordImages: false))
+        XCTAssertTrue(skip([file, png, text], "図.png"))
+    }
+
     func testPDFOnly() {
         XCTAssertTrue(CaptureRules.isPDFOnly(types: [pdf], string: nil))
         XCTAssertFalse(CaptureRules.isPDFOnly(types: [pdf, text], string: "文字"))
