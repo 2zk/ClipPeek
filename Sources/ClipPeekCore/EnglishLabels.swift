@@ -34,8 +34,8 @@ public enum EnglishLabels {
         "今日": "Today", "過去 7 日": "Last 7 days", "過去 30 日": "Last 30 days",
         "短いもの（100 文字まで）": "Short (up to 100 characters)", "長いもの（1,000 文字以上）": "Long (1,000+ characters)",
         // 記録しなかった理由
-        "ほかのデバイスからのコピー": "Copied on another device", "一時的な内容の印が付いていた": "Marked as transient",
-        "機密の印が付いていた": "Marked as confidential", "秘密の情報に見える形だった": "Looked like a secret",
+        "ほかのデバイスからのコピー": "Copied on another device", "一時的な内容に指定されていた": "Marked as transient",
+        "機密に指定されていた": "Marked as confidential", "秘密の情報に見える形だった": "Looked like a secret",
         "大きさの上限を超えていた": "Exceeded the size limit", "記録を一時停止中": "Recording paused",
         "除外アプリからのコピー": "Copied from an excluded app",
         // 隠す候補

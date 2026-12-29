@@ -224,6 +224,12 @@ struct SettingsView: View {
         return T(action.rawValue)
     }
 
+    /// ⇧Return / ⌥Return の説明（どちらも選択肢は同じ）
+    private static var returnActionInfo: String {
+        L("パネルで、このキーを押したときの動きを選びます。\n\n順番に貼る: 選んだ複数の項目を、1 つずつ貼ります。1 つ目はすぐに貼り、その後は ⌃⌘↓ を押すたびに次を貼ります。入力欄に名前や電話番号を順に入れるときなどに使います。\n\n貼った後に履歴から消す: 貼り付けた項目を履歴から消します。10 分以内なら、パネルで ⌘Z を押すと戻せます。",
+          "Choose what happens when you press this key in the panel.\n\nPaste in sequence: pastes the items you selected one at a time. The first is pasted right away, then the next each time you press ⌃⌘↓. Useful for filling in a name, phone number, and so on in a form.\n\nPaste and remove from history: removes the pasted item from history. You can undo this with ⌘Z in the panel within 10 minutes.")
+    }
+
     @ViewBuilder private var panelSection: some View {
             Section(L("パネル", "Panel")) {
                 Picker(L("パネルを開く位置", "Panel position"), selection: $model.s.panelPosition) {
@@ -235,20 +241,35 @@ struct SettingsView: View {
                     Text(L("前回のタブ", "Last tab")).tag(AppSettings.PanelStartTab.last)
                     Text(L("常にテキストタブ", "Always Text tab")).tag(AppSettings.PanelStartTab.text)
                 }
-                Toggle(L("選んだ後に自動で貼り付ける", "Paste automatically after selecting"), isOn: $model.s.autoPaste)
+                InfoToggle(L("選んだ後に自動で貼り付ける", "Paste automatically after selecting"), isOn: $model.s.autoPaste,
+                           info: L("オンにすると、パネルで選んだものを、作業中のアプリにそのまま貼り付けます。オフにすると、クリップボードに入れるだけなので、自分で ⌘V を押して貼ります。\n\n自動で貼るには、「一般」にある「\(Permissions.accessibilityName)」の許可が必要です。「順番に貼る」も、オンのときだけ使えます。",
+                                   "When on, what you select in the panel is pasted into the app you're working in. When off, it's only copied to the clipboard, so you paste it yourself with ⌘V.\n\nPasting automatically requires the “\(Permissions.accessibilityName)” permission under General. “Paste in sequence” also works only when this is on."))
                 Toggle(L("Return で書式なし、⇧Return で書式付きで貼る", "Paste plain text with Return, rich text with ⇧Return"), isOn: $model.s.alwaysPlainText)
                 Note(L("オンにすると、Return と、下で「書式付きで貼る」になるキーの役割が入れ替わります。変わるのはテキストの項目だけです。", "When on, Return and the key shown below as “Paste with formatting” swap roles. Only text items are affected."))
-                ChoicePicker("⇧Return", selection: $model.s.shiftReturn, label: returnActionLabel)
-                ChoicePicker("⌥Return", selection: $model.s.optionReturn, label: returnActionLabel)
-                Stepper(L("貼った後にクリップボードを戻すまで: \(String(format: "%.1f", model.s.restoreDelay)) 秒", "Restore clipboard after: \(String(format: "%.1f", model.s.restoreDelay)) sec"), value: $model.s.restoreDelay, in: 0.2...3, step: 0.1)
-                ChoicePicker(L("まとめて貼るときの区切り", "Separator when pasting multiple items"), selection: $model.s.separator)
+                ChoicePicker("⇧Return", selection: $model.s.shiftReturn, info: Self.returnActionInfo, label: returnActionLabel)
+                ChoicePicker("⌥Return", selection: $model.s.optionReturn, info: Self.returnActionInfo, label: returnActionLabel)
+                Stepper(value: $model.s.restoreDelay, in: 0.2...3, step: 0.1) {
+                    InfoLabel(L("貼った後にクリップボードを戻すまで: \(String(format: "%.1f", model.s.restoreDelay)) 秒", "Restore clipboard after: \(String(format: "%.1f", model.s.restoreDelay)) sec"),
+                              name: L("貼った後にクリップボードを戻すまで", "Restore clipboard after"),
+                              info: L("スニペットなどを貼るとき、ClipPeek はクリップボードを一時的に使い、貼った後に元の内容へ戻します。ここで決めるのは、戻すまでの待ち時間です。\n\n反応の遅いアプリで、選んだものと違う内容が貼られるときは、長くしてください。",
+                                   "To paste snippets and some other items, ClipPeek uses the clipboard briefly, then restores what was there. This is how long it waits before restoring.\n\nIf a slow app pastes something other than what you selected, make this longer."))
+                }
+                ChoicePicker(L("まとめて貼るときの区切り", "Separator when pasting multiple items"), selection: $model.s.separator,
+                           info: L("パネルで複数の項目を選んで Return を押すと、選んだ順につないで、まとめて貼り付けます。項目と項目の間に入れるものを選びます。\n\n履歴のファイルはパスの文字として入り、画像は入りません。フォルダタブのファイルは、つながずにファイルのまま貼ります。",
+                                   "When you select multiple items in the panel and press Return, they're joined in the order you selected them and pasted together. Choose what goes between the items.\n\nFiles from history are added as their paths, and images are left out. Files in folder tabs aren't joined; they're pasted as files."))
                 ChoicePicker(L("パネルの文字の大きさ", "Panel text size"), selection: $model.s.panelTextSize)
             }
             Section(L("固定ウィンドウ", "Keep Open")) {
-                ChoicePicker(L("固定に切り替えたときのタブ", "Tab when switching to Keep Open"), selection: $model.s.fixedTab)
-                Picker(L("操作しないと自動で隠す", "Hide automatically when idle"), selection: $model.s.fixedAutoHideSeconds) {
+                ChoicePicker(L("固定に切り替えたときのタブ", "Tab when switching to Keep Open"), selection: $model.s.fixedTab,
+                           info: L("パネルを固定すると、貼り付けた後も閉じず、画面に出たままになります。パネルの「固定」ボタンか ⌘L で切り替えます。\n\nここでは、固定に切り替えたときに表示するタブを選びます。",
+                                   "When the panel is kept open, it stays on screen even after you paste. Switch with the Keep Open button in the panel or ⌘L.\n\nChoose which tab to show when you switch to Keep Open."))
+                Picker(selection: $model.s.fixedAutoHideSeconds) {
                     Text(L("オフ", "Off")).tag(0)
                     ForEach([10, 30, 60, 300], id: \.self) { Text($0 < 60 ? L("\($0) 秒", "\($0) sec") : L("\($0 / 60) 分", "\($0 / 60) min")).tag($0) }
+                } label: {
+                    InfoLabel(L("操作しないと自動で隠す", "Hide automatically when idle"),
+                              info: L("固定したパネルを、選んだ時間だけ操作しないと隠します。ポインタを乗せている間は隠しません。\n\n固定は外れないので、次に開くと、固定したまま同じ位置に出ます。",
+                                   "Hides the kept-open panel after you haven't used it for the selected time. It stays visible while the pointer is over it.\n\nThe panel remains set to Keep Open, so it reappears in the same place the next time you open it."))
                 }
             }
     }
@@ -256,7 +277,7 @@ struct SettingsView: View {
     @ViewBuilder private var editorSection: some View {
             Section(L("エディタ", "Editor")) {
                 ChoicePicker(L("エディタの文字の大きさ", "Editor text size"), selection: $model.s.editorTextSize)
-                LabeledContent(L("下書きの控え", "Keep drafts")) {
+                LabeledContent {
                     HStack {
                         Text(L("書きかけ", "Unfinished"))
                         TextField("", value: $model.s.draftUnfinishedLimit, format: .number).frame(width: 44)
@@ -269,6 +290,10 @@ struct SettingsView: View {
                             .accessibilityLabel(L("貼った後の下書きを残す日数", "Days to keep pasted drafts"))
                         Text(L("日", "days"))
                     }
+                } label: {
+                    InfoLabel(L("下書きの控え", "Keep drafts"),
+                              info: L("エディタで書いた文章を、後から取り戻せるように残します。エディタの下の「控え」から戻せます。\n\n書きかけ: 貼る前に、新しく書き始めたときの文章です。自分で消すまで残り、件数を超えそうなときは、どれを消すか尋ねます。\n\n貼った後: 貼り付けたりコピーしたりした文章です。件数か日数を超えると、古いものから消えます。",
+                                   "Keeps text you wrote in the editor so you can get it back later from Saved Drafts at the bottom of the editor.\n\nUnfinished: text you hadn't pasted when you started something new. It's kept until you delete it. If you're about to exceed the limit, you're asked which to delete.\n\nPasted: text you pasted or copied. When there are more than the set number, or some are older than the set number of days, the oldest are removed."))
                 }
                 Toggle(L("エディタから貼った文章を履歴に記録する", "Record text pasted from the editor in history"), isOn: $model.s.recordEditorOutput)
                 Picker(L("インデントの幅", "Indent width"), selection: $model.s.editorIndent) {
@@ -276,7 +301,9 @@ struct SettingsView: View {
                     Text(L("スペース 4 つ", "4 spaces")).tag("    ")
                     Text(L("タブ", "Tab")).tag("\t")
                 }
-                Toggle(L("Markdown の見た目を表示する", "Show Markdown styling"), isOn: $model.s.editorMarkdownStyling)
+                InfoToggle(L("Markdown の見た目を表示する", "Show Markdown styling"), isOn: $model.s.editorMarkdownStyling,
+                           info: L("Markdown は、「# 見出し」や「**太字**」のように、記号で書式を表す書き方です。オンにすると、記号を残したまま、見出しや太字などを見た目でも分かるように表示します。\n\n変わるのは見た目だけで、書いた文章や貼り付ける内容は変わりません。",
+                                   "Markdown uses symbols for formatting, like “# Heading” and “**bold**”. When this is on, headings, bold text, and so on also look the part, with the symbols still shown.\n\nOnly the appearance changes, not your text or what gets pasted."))
                 TextField(L("スニペットの日付（{{date}}）の書式", "Snippet date format ({{date}})"), text: $model.s.snippetDateFormat)
                 Note(L("例: yyyy-MM-dd → 2026-12-17、yyyy年M月d日 → 2026年12月17日。{{date|M/d}} のように、スニペットごとに変えることもできます。", "Examples: yyyy-MM-dd → 2026-12-17, MMM d, yyyy → Dec 17, 2026. You can also set it per snippet, like {{date|M/d}}."))
             }
@@ -325,26 +352,38 @@ struct SettingsView: View {
                     Text(L("最後に使った順", "Last used")).tag(HistorySortOrder.lastUsed)
                     Text(L("コピーした順", "Date copied")).tag(HistorySortOrder.copied)
                 }
-                Toggle(L("重複も別項目として残す", "Keep duplicates as separate items"), isOn: $model.s.keepDuplicates)
+                InfoToggle(L("重複も別項目として残す", "Keep duplicates as separate items"), isOn: $model.s.keepDuplicates,
+                           info: L("オフのときは、同じ内容をもう一度コピーすると、前からある項目を先頭に移します。オンにすると、コピーするたびに新しい項目として残します。\n\nピン留めした項目と同じ内容をコピーしたときは、オンでも増えません。",
+                                   "When off, copying the same content again moves the existing item to the top. When on, each copy is kept as a new item.\n\nCopying the same content as a pinned item doesn't add a new item, even when this is on."))
                 Toggle(L("終了時に履歴を消す（ピン留めは残す）", "Clear history on quit (keeps pinned items)"), isOn: $model.s.clearOnQuit)
-                ChoicePicker(L("定期的に履歴を消す（ピン留めは残す）", "Clear history periodically (keeps pinned items)"), selection: $model.s.periodicClear)
+                ChoicePicker(L("定期的に履歴を消す（ピン留めは残す）", "Clear history periodically (keeps pinned items)"), selection: $model.s.periodicClear,
+                           info: L("日付か週が変わると、ピン留めした項目を除いて、履歴をすべて消します。そのとき ClipPeek が動いていなければ、次に起動したときに消します。\n\n消した履歴は、⌘Z でも戻せません。スニペットとエディタの下書きは消えません。",
+                                   "When the date or week changes, all history except pinned items is cleared. If ClipPeek isn't running then, it's cleared the next time it opens.\n\nThis can't be undone, even with ⌘Z. Snippets and editor drafts aren't affected."))
                 Toggle(L("履歴をすべて消すときに確認する", "Confirm before clearing all history"), isOn: $model.s.confirmClearAll)
                 Note(L("履歴数の上限と保存期間は、下で種類ごとに決めます。超えたものは古い順に消えます。空欄にすると無制限になります。ピン留めした項目は数えず、消しません。変えた数は、Return を押すか、ほかの欄に移ると反映されます。", "Set the maximum number of items and how long to keep them for each type below. The oldest items over a limit are removed. Leave a field empty for no limit. Pinned items aren't counted or removed. Changes take effect when you press Return or move to another field."))
             }
             Section(L("テキスト", "Text")) {
-                LabeledContent(L("記録する形式", "Record")) {
+                LabeledContent {
                     HStack {
                         Toggle(L("テキスト", "Text"), isOn: $model.s.recordPlainText)
                         Toggle("RTF", isOn: $model.s.recordRTF)
                         Toggle("HTML", isOn: $model.s.recordHTML)
                         Toggle("URL", isOn: $model.s.recordURL)
                     }
+                } label: {
+                    InfoLabel(L("記録する形式", "Record"),
+                              info: L("「RTF」と「HTML」は、文字に付いた太字や色、リンクなどの書式です。両方をオフにすると、書式を残さず、文字だけを記録します。\n\n「URL」をオフにすると、URL だけをコピーしたときに記録しません。\n\n「テキスト」をオフにすると、書式のない文字だけのコピーを記録しません。書式付きのコピーは記録します。",
+                                   "“RTF” and “HTML” are formatting, such as bold, colors, and links. Turn both off to record only the text without formatting.\n\nTurn “URL” off to skip copies that contain only a URL.\n\nTurn “Text” off to skip copies of plain text without formatting. Copies with formatting are still recorded."))
                 }
                 limitRow(L("テキスト履歴数の上限", "Max text items"), \.maxTextCount)
                 limitRow(L("テキストの保存期間（日）", "Keep text for (days)"), \.textMaxAgeDays)
-                LabeledContent(L("1 件の大きさの上限（文字）", "Per-item size limit (characters)")) {
+                LabeledContent {
                     TextField("", value: $model.s.maxTextLength, format: .number).labelsHidden().frame(width: 90)
                         .accessibilityLabel(L("テキスト 1 件の大きさの上限（文字）", "Text per-item size limit (characters)"))
+                } label: {
+                    InfoLabel(L("1 件の大きさの上限（文字）", "Per-item size limit (characters)"),
+                              info: L("この文字数を超えるテキストは、履歴に記録しません。クリップボードには入っているので、貼り付けは普段どおりできます。",
+                                   "Text longer than this isn't recorded in history. It's still on the clipboard, so you can paste it as usual."))
                 }
                 LabeledContent(L("一覧に出す文字数", "Characters in list")) {
                     TextField("", value: $model.s.listExcerptLength, format: .number).labelsHidden().frame(width: 60)
@@ -357,18 +396,26 @@ struct SettingsView: View {
                 Note(L("ページ情報（題・アイコン・説明）を取るときだけ、そのページにアクセスします。自動の設定でも、ログイン・招待・確認などのリンクや、社内・手元のアドレスには、押したときだけアクセスします。", "ClipPeek accesses a page only to fetch its info (title, icon, and description). Even when set to automatic, sign-in, invitation, and verification links, and internal or local addresses, are accessed only when you click."))
             }
             Section(L("画像", "Images")) {
-                LabeledContent(L("記録する形式", "Record")) {
+                LabeledContent {
                     HStack {
                         Toggle(L("画像", "Images"), isOn: $model.s.recordImages)
                         Toggle(L("PDF（画像として）", "PDF (as image)"), isOn: $model.s.recordPDF)
                     }
+                } label: {
+                    InfoLabel(L("記録する形式", "Record"),
+                              info: L("「PDF」をオンにすると、プレビューなどで PDF の一部をコピーしたときに、1 ページ目を画像にして記録します。「画像」もオンにしてください。\n\nFinder で PDF のファイルをコピーしたときは、ここではなく「ファイル」の設定に従います。",
+                                   "Turn on “PDF” to record the first page as an image when you copy part of a PDF in Preview or similar apps. “Images” must also be on.\n\nPDF files copied in Finder follow the Files settings instead."))
                 }
                 limitRow(L("画像履歴数の上限", "Max image items"), \.maxImageCount)
                 limitRow(L("画像の保存期間（日）", "Keep images for (days)"), \.imageMaxAgeDays)
-                LabeledContent(L("1 件の大きさの上限（MB）", "Per-item size limit (MB)")) {
+                LabeledContent {
                     TextField("", value: Binding(get: { model.s.maxImageBytes / 1_048_576 },
                                                  set: { model.s.maxImageBytes = min(max(1, $0), 500) * 1_048_576 }), format: .number).labelsHidden().frame(width: 60)
                         .accessibilityLabel(L("画像 1 件の大きさの上限（MB）", "Image per-item size limit (MB)"))
+                } label: {
+                    InfoLabel(L("1 件の大きさの上限（MB）", "Per-item size limit (MB)"),
+                              info: L("PNG にしたときの大きさがこれを超える画像は、履歴に記録しません。クリップボードには入っているので、貼り付けは普段どおりできます。\n\nFinder でコピーした画像ファイルは、大きくてもファイルとして記録します。中身の保存だけを行いません。",
+                                   "Images larger than this as PNG aren't recorded in history. They're still on the clipboard, so you can paste them as usual.\n\nLarge image files copied in Finder are still recorded as files; only their contents aren't saved."))
                 }
                 Toggle(L("macOS 標準のスクリーンショット（ファイルに保存したもの）を画像タブに記録する", "Record macOS screenshots (saved as files) in the Images tab"), isOn: $model.s.recordSystemScreenshots)
                 Note(L("保存先（\(SystemScreenshotWatcher.systemFolder)）に新しくできたスクリーンショットを記録します。初めてオンにしたとき、そのフォルダを読む許可を求められることがあります。", "Records new screenshots saved to \(SystemScreenshotWatcher.systemFolder). When you first turn this on, you may be asked for permission to read that folder."))
@@ -380,16 +427,26 @@ struct SettingsView: View {
                 Note(L("Finder でコピーした画像ファイルは画像タブにも出ますが、ファイルとして数えます。履歴から消えても、元のファイルは消えません。", "Image files copied in Finder also appear in the Images tab, but they count as files. Removing an item from history doesn't delete the original file."))
                 Toggle(L("Finder でコピーした画像ファイルの中身も保存する", "Also save the contents of image files copied in Finder"), isOn: $model.s.saveImageFileContents)
                 Note(L("元のファイルを消したり移したりしても、パネルで画像を見たり貼ったりできます。", "You can still view and paste the image from the panel even if the original file is moved or deleted."))
-                ChoicePicker(L("コピー・貼り付けするパスの書式", "Path format for copying and pasting"), selection: $model.s.pathFormat)
+                ChoicePicker(L("コピー・貼り付けするパスの書式", "Path format for copying and pasting"), selection: $model.s.pathFormat,
+                           info: L("パスは、ファイルの場所を表す文字です（/Users/… など）。ファイルの「パスをコピー」を使ったときや、ファイルを書式なしで貼ったときの書き方を選びます。\n\nファイルそのものを貼るときには関係しません。",
+                                   "A path is text that shows where a file is (like /Users/…). Choose how it's written when you use “Copy Path” or paste a file as plain text.\n\nThis doesn't affect pasting the file itself."))
             }
     }
 
     @ViewBuilder private var privacySection: some View {
             Section(L("プライバシー", "Privacy")) {
-                Toggle(L("機密の印が付いた内容を記録しない", "Don't record content marked as confidential"), isOn: $model.s.skipConcealed)
-                Toggle(L("一時的な内容の印が付いたものを記録しない", "Don't record content marked as transient"), isOn: $model.s.skipTransient)
-                Toggle(L("ほかの Apple デバイスでコピーした内容を記録する", "Record content copied on other Apple devices"), isOn: $model.s.recordUniversalClipboard)
-                Toggle(L("秘密鍵・API キー・カード番号の形のものを記録しない", "Don't record content that looks like private keys, API keys, or card numbers"), isOn: $model.s.excludeSensitivePatterns)
+                InfoToggle(L("機密に指定された内容を記録しない", "Don't record content marked as confidential"), isOn: $model.s.skipConcealed,
+                           info: L("パスワード管理アプリなどは、パスワードをコピーするときに、その内容を「機密」に指定することがあります。オンにすると、指定された内容を履歴に残しません。貼り付けは普段どおりできます。\n\n指定するかどうかは、コピー元のアプリによります。指定しないアプリは、下の「除外アプリ」に追加してください。",
+                                   "Password managers and similar apps can mark what they copy as confidential. When this is on, marked content isn't kept in history. You can still paste it as usual.\n\nWhether content is marked depends on the app you copy from. Add apps that don't mark it to “Excluded apps” below."))
+                InfoToggle(L("一時的な内容に指定されたものを記録しない", "Don't record content marked as transient"), isOn: $model.s.skipTransient,
+                           info: L("定型文を入力するアプリなどは、文字を貼り付けるために、短い間だけクリップボードを使うことがあります。オンにすると、そのときに「一時的な内容」に指定されたものを、履歴に残しません。\n\n自分でコピーした覚えのないものが、履歴に並ぶのを防げます。",
+                                   "Text expanders and similar apps may use the clipboard briefly to paste text. When this is on, content they mark as transient isn't kept in history.\n\nThis keeps things you didn't copy yourself out of your history."))
+                InfoToggle(L("ほかの Apple デバイスでコピーした内容を記録する", "Record content copied on other Apple devices"), isOn: $model.s.recordUniversalClipboard,
+                           info: L("macOS の「ユニバーサルクリップボード」を使うと、iPhone や iPad、ほかの Mac でコピーした内容を、この Mac で貼り付けられます。オンにすると、その内容も履歴に残します。オフにしても、貼り付けはできます。",
+                                   "With Universal Clipboard in macOS, you can paste content copied on your iPhone, iPad, or another Mac. When this is on, that content is also kept in history. You can still paste it when this is off."))
+                InfoToggle(L("秘密鍵・API キー・カード番号の形のものを記録しない", "Don't record content that looks like private keys, API keys, or card numbers"), isOn: $model.s.excludeSensitivePatterns,
+                           info: L("コピーした内容が、秘密鍵、よく知られたサービスの API キーやログイン用のトークン、カード番号（13〜19 桁の数字）の形に見えるとき、履歴に残しません。貼り付けは普段どおりできます。\n\n注文番号など、関係のない数字が当てはまることもあります。履歴に残したいときは、一時的にオフにしてコピーし直してください。",
+                                   "Content that looks like a private key, an API key or sign-in token for a well-known service, or a card number (13–19 digits) isn't kept in history. You can still paste it as usual.\n\nUnrelated numbers, such as order numbers, sometimes match. To keep one in history, turn this off temporarily and copy it again."))
                 Toggle(L("↑ で記録しなかったときに知らせる", "Notify when the above skips content"), isOn: $model.s.notifyPatternExclusion)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(L("自分で足す除外のパターン（正規表現。1 行に 1 つ。# で始まる行はメモ）", "Custom exclusion patterns (regular expressions, one per line; lines starting with # are comments)"))
@@ -634,7 +691,7 @@ struct SettingsView: View {
                     }
                 }
             } label: {
-                Text(action.localizedTitle)
+                InfoLabel(action.localizedTitle, info: action.info)
             }
             .onReceive(NotificationCenter.default.publisher(for: .globalShortcutsRegistered)) { _ in registeredTick += 1 }
         }
@@ -762,6 +819,37 @@ enum SettingsPane: String, CaseIterable {
     }
 }
 
+private extension GlobalAction {
+    /// 「i」で出す説明。名前で分かるものにはない
+    var info: String? {
+        switch self {
+        case .plainPaste:
+            L("いまクリップボードにあるものを、太字や色などの書式を外して、作業中のアプリに貼ります。ファイルのときは、パスを文字として貼ります。\n\n「選んだ後に自動で貼り付ける」がオンのときだけ使えます。",
+              "Pastes what's on the clipboard into the app you're working in, without formatting such as bold or colors. Files are pasted as their paths.\n\nWorks only when “Paste automatically after selecting” is on.")
+        case .folderTab:
+            L("パネルを、最後に見ていたフォルダタブで開きます。フォルダは、設定の「フォルダ」で登録します。",
+              "Opens the panel on the folder tab you viewed last. Add folders under Folders in settings.")
+        case .folderPeek:
+            L("登録したフォルダの中身を、パネルとは別の小さな窓に出し続けます。作業しながら画像を眺めたり、ドラッグして使ったりできます。",
+              "Keeps the contents of a registered folder in a small window separate from the panel, so you can view images or drag files while you work.")
+        case .screenText:
+            L("画面の範囲を選ぶと、写っている文字を読み取ってコピーします。画像の中の文字など、選択してコピーできない文字に使えます。",
+              "Select an area of the screen to recognize and copy the text in it. Useful for text you can't select, such as text in images.")
+        case .screenshotDelayed:
+            L("開いたメニューなど、操作している間しか出ないものを撮るときに使います。カウントダウンの間に撮りたい画面を用意すると、画面が止まり、範囲を選べます。\n\n秒数は「スクリーンショット」で変えられます。",
+              "Use this to capture things that appear only while you're using them, such as open menus. Get the screen ready during the countdown; then the screen freezes and you select an area.\n\nChange the delay under Screenshots.")
+        case .colorPick:
+            L("画面をクリックすると、その場所の色をカラーコード（#FF9500 など）としてコピーします。\n\n形式は「スクリーンショット」で変えられます。",
+              "Click anywhere on the screen to copy the color there as a color code (like #FF9500).\n\nChange the format under Screenshots.")
+        case .temporaryMode:
+            L("画面共有やプレゼンのときに使います。普段の履歴・ピン留め・エディタの下書きを隠し、モードを終えるとその間の履歴を消します。",
+              "Use this when sharing your screen or presenting. It hides your usual history, pinned items, and editor drafts, and deletes history from that period when you turn it off.")
+        case .panel, .historyText, .snippets, .editor, .screenshotRegion, .screenshotWindow, .screenshotFull, .screenshotRetake, .settings:
+            nil
+        }
+    }
+}
+
 /// アップデートの設定（SPEC 11.7）
 private struct UpdatesSection: View {
     @Binding var s: AppSettings
@@ -837,20 +925,92 @@ struct Note: View {
     var body: some View { Text(text).font(.caption).foregroundStyle(color) }
 }
 
+/// 押すと、設定の説明を吹き出しで出す「i」のボタン。名前だけでは分かりにくく、下に説明の文もない設定に添える
+struct InfoButton: View {
+    /// 説明する設定の名前（読み上げに使う）
+    let title: String
+    let info: String
+    @State private var isOpen = false
+    init(_ title: String, info: String) {
+        self.title = title
+        self.info = info
+    }
+    var body: some View {
+        Button { isOpen.toggle() } label: {
+            Image(systemName: "info.circle").foregroundStyle(.secondary).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(L("説明を表示", "Show explanation"))
+        .accessibilityLabel(L("「\(title)」の説明", "About “\(title)”"))
+        .popover(isPresented: $isOpen, arrowEdge: .bottom) {
+            Text(info)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 320, alignment: .leading)
+                .padding(14)
+        }
+    }
+}
+
+/// 設定の名前と「i」。Toggle・Picker・LabeledContent などの名前として使う
+struct InfoLabel: View {
+    let title: String
+    /// 「i」の読み上げに使う名前。title に今の値が入るとき（ステッパーなど）に、値を除いたものを渡す
+    let name: String
+    /// なければ、名前だけを出す
+    let info: String?
+    init(_ title: String, name: String? = nil, info: String?) {
+        self.title = title
+        self.name = name ?? title
+        self.info = info
+    }
+    var body: some View {
+        if let info {
+            HStack(spacing: 4) {
+                Text(title)
+                InfoButton(name, info: info)
+            }
+        } else {
+            Text(title)
+        }
+    }
+}
+
+/// 「i」の付いたスイッチ。
+/// スイッチを LabeledContent などに分けて置くと、読み上げなどからの「押す」で切り替わらないので、Toggle の名前の中に「i」を置く。
+/// 設定の画面（Form）で使う。チェックボックスになる場所では、名前を押しても切り替わるので、Toggle の隣に InfoButton を置く
+struct InfoToggle: View {
+    let title: String
+    @Binding var isOn: Bool
+    let info: String
+    init(_ title: String, isOn: Binding<Bool>, info: String) {
+        self.title = title
+        _isOn = isOn
+        self.info = info
+    }
+    var body: some View {
+        Toggle(isOn: $isOn) { InfoLabel(title, info: info) }
+    }
+}
+
 /// Core の列挙型の選択肢をそのまま並べる Picker。表示名は日本語の名前を、表示の言語に合わせて訳す
 struct ChoicePicker<Value: CaseIterable & Hashable & RawRepresentable>: View where Value.RawValue == String, Value.AllCases: RandomAccessCollection {
     let title: String
     @Binding var selection: Value
     /// 選択肢の表示名。ほかの設定によって名前を変えるとき（入れ替え中の「書式付きで貼る」など）に渡す
     let label: (Value) -> String
-    init(_ title: String, selection: Binding<Value>, label: @escaping (Value) -> String = { T($0.rawValue) }) {
+    /// 「i」で出す説明
+    let info: String?
+    init(_ title: String, selection: Binding<Value>, info: String? = nil, label: @escaping (Value) -> String = { T($0.rawValue) }) {
         self.title = title
         _selection = selection
+        self.info = info
         self.label = label
     }
     var body: some View {
-        Picker(title, selection: $selection) {
+        Picker(selection: $selection) {
             ForEach(Value.allCases, id: \.self) { Text(label($0)).tag($0) }
+        } label: {
+            InfoLabel(title, info: info)
         }
     }
 }

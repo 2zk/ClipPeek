@@ -28,8 +28,8 @@ enum SettingsFile {
     private static func describe(_ c: SettingsTransfer.PrivacyChange) -> String {
         switch c {
         case .sensitivePatternsOff: return L("秘密の情報に見える形（API キーなど）も記録する", "Text that looks like secrets (API keys, etc.) will be recorded")
-        case .concealedRecorded: return L("機密の印が付いたコピー（パスワードなど）も記録する", "Copies marked as confidential (passwords, etc.) will be recorded")
-        case .transientRecorded: return L("一時的な内容の印が付いたコピーも記録する", "Copies marked as transient will be recorded")
+        case .concealedRecorded: return L("機密に指定されたコピー（パスワードなど）も記録する", "Copies marked as confidential (passwords, etc.) will be recorded")
+        case .transientRecorded: return L("一時的な内容に指定されたコピーも記録する", "Copies marked as transient will be recorded")
         case .universalClipboardRecorded: return L("ほかのデバイスからのコピーも記録する", "Copies from other devices will be recorded")
         case .excludedAppsRemoved(let n): return L("除外アプリが \(n) 個外れる", "\(n) excluded \(n == 1 ? "app is" : "apps are") removed")
         case .customPatternsChanged: return L("自分で足した除外のパターンが変わる", "Your custom exclusion patterns change")

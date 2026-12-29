@@ -44,7 +44,7 @@ public enum PauseState: Equatable, Sendable {
 
     /// コピーの取り込みを始めるときに呼ぶ。取り込まずに止めるなら true を返す。時間の過ぎた一時停止は、ここで解く。
     /// 「次の 1 回だけ」はここでは止めず、実際に記録するところで使い切る（useOnce）。
-    /// 機密の印などで、もともと記録しないコピーで使い切ると、利用者が記録したくなかった次のコピーが記録されてしまうため
+    /// 機密に指定されているなどで、もともと記録しないコピーで使い切ると、利用者が記録したくなかった次のコピーが記録されてしまうため
     public mutating func stopsCapture(now: Date = Date()) -> Bool {
         switch self {
         case .none, .once: return false

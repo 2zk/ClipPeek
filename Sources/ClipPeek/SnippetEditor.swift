@@ -341,14 +341,20 @@ struct SnippetEditorView: View {
                         }
                         HStack {
                             Toggle(L("入力欄を使わない（本文をそのまま貼る）", "Don't use fields (paste the body as is)"), isOn: model.binding(snippet, \.raw))
-                                .help(L("{{ }} を含むコード（GitHub Actions の ${{ }} など）を登録するときに使います", "Use this for code that contains {{ }} (such as ${{ }} in GitHub Actions)"))
+                            InfoButton(L("入力欄を使わない", "Don't use fields"),
+                                       info: L("本文の {{ }} は、ふだんは貼るときに入力欄や日付などに置き換わります。オンにすると、置き換えずにそのまま貼ります。\n\n{{ }} を含むコード（GitHub Actions の ${{ }} など）を登録するときに使います。",
+                                               "Normally, {{ }} in the body is replaced with fields, dates, and so on when you paste. When this is on, it's pasted as is.\n\nUse this for code that contains {{ }} (such as ${{ }} in GitHub Actions)."))
                             Spacer()
                             SnippetInsertMenu(controller: model.bodyController, otherTitles: model.otherTitles(except: snippet.id))
                                 .disabled(snippet.raw)
                         }
-                        Toggle(L("書式付き（太字や色などを残して貼る）", "Rich text (keep bold, colors, etc. when pasting)"), isOn: Binding(get: { snippet.rtf != nil },
-                                                                     set: { model.setRich($0, for: snippet.id) }))
-                            .help(L("書式付きのテキストを本文に貼り付けると、その書式で貼れます。オフにすると書式を外します", "Paste rich text into the body to paste with that formatting. Turn off to remove formatting."))
+                        HStack {
+                            Toggle(L("書式付き（太字や色などを残して貼る）", "Rich text (keep bold, colors, etc. when pasting)"), isOn: Binding(get: { snippet.rtf != nil },
+                                                                         set: { model.setRich($0, for: snippet.id) }))
+                            InfoButton(L("書式付き", "Rich text"),
+                                       info: L("オンにしてから、書式付きのテキストを本文に貼り付けると、その書式のまま貼れるスニペットになります。\n\nオフにすると、本文の書式を外します。",
+                                               "Turn this on, then paste rich text into the body to make a snippet that keeps that formatting.\n\nTurning it off removes formatting from the body."))
+                        }
                         SnippetBodyEditor(snippet: model.binding(snippet, \.self), controller: model.bodyController)
                             .frame(minHeight: 120)
                         if !snippet.raw {
@@ -363,8 +369,11 @@ struct SnippetEditorView: View {
                                     .accessibilityLabel(L("スニペットの画像", "Snippet image"))
                                 Button(L("画像を外す", "Remove")) { model.updateSnippet(snippet.id) { $0.imagePNG = nil } }
                             } else {
-                                Text(L("画像（ロゴなど）", "Image (such as a logo)")).foregroundStyle(.secondary)
+                                Text(L("画像", "Image")).foregroundStyle(.secondary)
                             }
+                            InfoButton(L("画像", "Image"),
+                                       info: L("ロゴなどの画像を、本文と一緒にクリップボードに入れて貼ります。文字と画像のどちらが入るかは、貼り付け先のアプリによります。画像だけを貼りたいときは、本文を空にしてください。\n\n複数のスニペットをまとめて貼るときは、画像は入りません。",
+                                               "The image, such as a logo, is put on the clipboard along with the body when you paste. Whether the text or the image is inserted depends on the app you paste into. To paste only the image, leave the body empty.\n\nImages are left out when you paste multiple snippets together."))
                             Spacer()
                             Button(L("画像を選ぶ…", "Choose…")) { model.chooseImage(for: snippet.id) }
                             Button(L("クリップボードの画像", "Paste")) { model.pasteImage(for: snippet.id) }
