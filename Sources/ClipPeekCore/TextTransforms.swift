@@ -37,7 +37,7 @@ public enum TextTransform: String, CaseIterable, Sendable {
             return TextTransforms.normalizeLineEndings(s, to: .lf).replacingOccurrences(of: "\n", with: " ")
         case .uppercase: return s.uppercased()
         case .lowercase: return s.lowercased()
-        case .toHalfwidth: return s.applyingTransform(.fullwidthToHalfwidth, reverse: false)
+        case .toHalfwidth: return TextTransforms.alphanumericsToHalfwidth(s)
         case .toFullwidth: return s.applyingTransform(.fullwidthToHalfwidth, reverse: true)
         case .jsonPretty, .jsonCompact:
             guard let data = s.data(using: .utf8),
@@ -61,6 +61,21 @@ public enum TextTransform: String, CaseIterable, Sendable {
 }
 
 public enum TextTransforms {
+    /// 全角の英数字・記号・空白・￥を半角にする。カタカナと、「。」「、」「ー」などの日本語の記号は変えない（SPEC 5.8）。
+    /// macOS の変換（fullwidthToHalfwidth）は、これらも半角カナにしてしまう
+    static func alphanumericsToHalfwidth(_ s: String) -> String {
+        var out = String.UnicodeScalarView()
+        for u in s.unicodeScalars {
+            switch u.value {
+            case 0xFF01...0xFF5E: out.append(Unicode.Scalar(u.value - 0xFEE0) ?? u)
+            case 0x3000: out.append(" ")
+            case 0xFFE5: out.append("\u{A5}")
+            default: out.append(u)
+            }
+        }
+        return String(out)
+    }
+
     public static func detectLineEnding(_ s: String) -> (ending: LineEnding, mixed: Bool) {
         let crlf = s.components(separatedBy: "\r\n").count - 1
         let lfTotal = s.utf8.filter { $0 == 10 }.count

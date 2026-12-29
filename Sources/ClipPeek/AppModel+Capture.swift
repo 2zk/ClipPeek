@@ -103,11 +103,9 @@ extension AppModel {
         let formatted = CaptureRules.hasFormatting(types: typeSet)
         var plain = CaptureRules.recordedText(string: str, url: formatted ? nil : pb.string(forType: .URL),
                                               recordPlainText: settings.recordPlainText, recordURL: settings.recordURL)
-        var rtf = settings.recordRTF ? pb.data(forType: .rtf) : nil
-        var html = settings.recordHTML ? pb.string(forType: .html) : nil
-        if let r = rtf, r.count > 5_000_000 { rtf = nil }
-        if let h = html, h.utf8.count > 5_000_000 { html = nil }
-        if plain == nil, rtf != nil || html != nil { plain = RichText.plainText(rtf: rtf, html: html) }
+        let rich = RichContent.recordable(rtf: settings.recordRTF ? pb.data(forType: .rtf) : nil,
+                                          html: settings.recordHTML ? pb.string(forType: .html) : nil)
+        if plain == nil, let rich { plain = RichText.plainText(rtf: rich.rtf, html: rich.html) }
         if let plain, !plain.isEmpty {
             if let reason = CaptureRules.textSkipReason(plain, maxLength: settings.maxTextLength, excludeSensitive: settings.excludeSensitivePatterns,
                                                         extraPatterns: PrivacyFilter.parsePatterns(settings.customSensitivePatterns)) {
@@ -119,9 +117,9 @@ extension AppModel {
             }
             let item = ClipItem(kind: .text, sourceBundleID: bundleID, sourceAppName: appName, text: plain, contentHash: ClipItem.textHash(plain))
             if skipByOncePause() { return }
-            let id = add(item, imageData: nil, rich: rtf != nil || html != nil ? RichContent(rtf: rtf, html: html) : nil, changeCount: changeCount)
-            // 前にコピーした同じ文字に書式が付いていても、最後にコピーしたのは書式なしなので外す
-            if let id, !formatted { removeRich(id) }
+            let id = add(item, imageData: nil, rich: rich, changeCount: changeCount)
+            // 前にコピーした同じ文字に書式が付いていても、今回の書式を残さない（書式なし、上限を超えた、記録しない設定）なら外す
+            if let id, rich == nil { removeRich(id) }
             return
         }
         if settings.recordImages, let imageType, let data = pb.data(forType: imageType) {

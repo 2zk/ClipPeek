@@ -20,6 +20,25 @@ final class TransformTests: XCTestCase {
         XCTAssertEqual(TextTransform.toHalfwidth.apply("ＡＢＣ１２３"), "ABC123")
     }
 
+    /// 英数字と記号だけを半角にし、カタカナと日本語の記号は変えない
+    func testToHalfwidth() {
+        for (from, to) in [("ＡＺａｚ０９", "AZaz09"), ("！＃（）＋－～＼", "!#()+-~\\"), ("Ａ　Ｂ", "A B"), ("￥１００", "\u{A5}100"),
+                           ("価格は１，０００円（税込）。", "価格は1,000円(税込)。")] {
+            XCTAssertEqual(TextTransform.toHalfwidth.apply(from), to)
+        }
+        for s in ["アイウ", "ガギグ", "ー", "。、「」・", "〜−", "漢字ひらがな", "ｱｲｳｶﾞ", "abc 123"] {
+            XCTAssertEqual(TextTransform.toHalfwidth.apply(s), s)
+        }
+    }
+
+    /// 半角カナも全角にし、濁点は前の文字と 1 文字にまとめる
+    func testToFullwidth() {
+        for (from, to) in [("ABC abc 123", "ＡＢＣ　ａｂｃ　１２３"), ("!#()+-~\\", "！＃（）＋－～＼"), ("\u{A5}100", "￥１００"),
+                           ("ｱｲｳｰ｡､｢｣", "アイウー。、「」"), ("ｶﾞﾊﾟ", "\u{30AC}\u{30D1}"), ("アイウ。", "アイウ。")] {
+            XCTAssertEqual(TextTransform.toFullwidth.apply(from).map { Array($0.unicodeScalars) }, Array(to.unicodeScalars))
+        }
+    }
+
     func testCounts() {
         XCTAssertEqual(TextTransforms.counts("あい\nう").chars, 3)
         XCTAssertEqual(TextTransforms.counts("あい\nう").lines, 2)

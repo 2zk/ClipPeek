@@ -14,6 +14,16 @@ public struct RichContent: Codable, Equatable, Sendable {
         self.rtf = rtf
         self.html = html
     }
+
+    /// 履歴に残す書式の大きさの上限（バイト。SPEC 5.4）
+    public static let maxBytes = 5_000_000
+
+    /// 上限を超えたものを除いた書式。残せるものがなければ nil
+    public static func recordable(rtf: Data?, html: String?) -> RichContent? {
+        let rtf = rtf.flatMap { $0.count > maxBytes ? nil : $0 }
+        let html = html.flatMap { $0.utf8.count > maxBytes ? nil : $0 }
+        return rtf == nil && html == nil ? nil : RichContent(rtf: rtf, html: html)
+    }
 }
 
 /// 履歴の項目の種類。タブはこの種類をもとに絞り込んで見せる「見方」（SPEC 5.1）。

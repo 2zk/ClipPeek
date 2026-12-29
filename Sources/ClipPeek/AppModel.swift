@@ -714,10 +714,13 @@ final class AppModel {
         // 「すべて」のほかは、10 秒間だけ取り消せるように控えておく
         let undoable = since.map { history.clearForUndo(since: $0) }
         let removed = undoable?.removed ?? history.clear(since: nil)
+        // 先に個別に消していて、もう ⌘Z で戻せなくなる項目（「すべて」では、控えをすべて捨てる）
+        let forgotten = undoable?.forgotten ?? history.discardUndo()
         // 今のクリップボードの内容が消す範囲に入っていれば、クリップボードも空にする
-        if pendingOnClipboard || clipboardMatches(removed) {
+        if pendingOnClipboard || clipboardMatches(removed + forgotten) {
             ClipboardMonitor.shared.writeOwn { $0.clearContents() }
         }
+        forgotten.forEach(discardContent)
         historyDidChange()
         guard let batch = undoable?.batch else {
             // 前に消した分の「取り消す」が出ていれば、もう戻せないので片付ける
@@ -725,8 +728,6 @@ final class AppModel {
             let unreadable = includingUnreadable ? Result { try removeUnreadable() } : nil
             removed.forEach(discardContent)
             TemporaryFiles.removeAll()
-            // すべて消した後に、⌘Z で前に消したものが戻らないようにする
-            history.discardUndo().forEach(discardContent)
             saveImmediately()
             switch unreadable {
             case nil:

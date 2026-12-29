@@ -249,7 +249,7 @@ final class HistoryStoreTests: XCTestCase {
     func testClearForUndo() {
         let store = HistoryStore()
         guard case .added(let id) = store.add(ClipItem(kind: .image, contentHash: "i:before")) else { return XCTFail() }
-        let (batch, removed) = store.clearForUndo(since: .distantPast)
+        let (batch, removed, _) = store.clearForUndo(since: .distantPast)
         XCTAssertEqual(removed.map(\.id), [id])
         XCTAssertNil(store.undoDelete(), "⌘Z では戻さない")
         guard var item = store.itemOrHeld(id: id) else { return XCTFail() }
@@ -268,6 +268,43 @@ final class HistoryStoreTests: XCTestCase {
         let third = store.clearForUndo(since: .distantPast)
         XCTAssertEqual(store.clearForMaintenance().count, 1, "終了時・定期的な消去では、控えも捨てる")
         XCTAssertNil(store.restoreCleared(third.batch))
+    }
+
+    /// 先に個別に消していた項目も、消す範囲に入っていれば ⌘Z で戻せなくする。範囲より前のものと、ピン留めしていたものは残す
+    func testClearForUndoForgetsDeletedItemsInRange() {
+        let store = HistoryStore(), now = Date()
+        func add(_ s: String, ago: TimeInterval) -> UUID? {
+            guard case .added(let id) = store.add(text(s), now: now.addingTimeInterval(-ago)) else { return nil }
+            return id
+        }
+        guard let old = add("old", ago: 3600), let pinned = add("pinned", ago: 50), let secret = add("secret", ago: 40),
+              let alone = add("alone", ago: 30), let kept = add("kept", ago: 20) else { return XCTFail() }
+        store.togglePin([pinned])
+        store.delete([pinned], now: now)
+        store.delete([old, secret], now: now)
+        store.delete([alone], now: now)
+        let (batch, removed, forgotten) = store.clearForUndo(since: now.addingTimeInterval(-300))
+        XCTAssertEqual(removed.map(\.id), [kept])
+        XCTAssertEqual(Set(forgotten.map(\.id)), [secret, alone])
+        // 「取り消す」で戻るのは、まとめて消した分だけ
+        XCTAssertEqual(store.restoreCleared(batch), [])
+        XCTAssertEqual(store.items.map(\.id), [kept])
+        XCTAssertEqual(store.undoDelete(now: now)?.map(\.id), [old], "空になった控えは飛ばす")
+        XCTAssertEqual(store.undoDelete(now: now)?.map(\.id), [pinned])
+        XCTAssertNil(store.undoDelete(now: now))
+    }
+
+    /// 貼った項目が先頭に移るのは「最後に使った順」だけ。⌘C はどちらの並び順でも先頭に移る
+    func testMarkUsedMovesToTopOnlyWhenSortedByLastUsed() {
+        for (order, pasted) in [(HistorySortOrder.lastUsed, ["1", "3", "2"]), (.copied, ["3", "2", "1"])] {
+            let store = HistoryStore(sortOrder: order), now = Date()
+            for (n, s) in ["1", "2", "3"].enumerated() { store.add(text(s), now: now.addingTimeInterval(Double(n))) }
+            guard let first = store.items.first(where: { $0.text == "1" })?.id else { return XCTFail() }
+            store.markUsed(first, now: now.addingTimeInterval(10))
+            XCTAssertEqual(store.list(tab: .text).compactMap(\.text), pasted)
+            store.touch(first, now: now.addingTimeInterval(11))
+            XCTAssertEqual(store.list(tab: .text).compactMap(\.text), ["1", "3", "2"])
+        }
     }
 
     /// 画像ファイルは画像とファイルの両方のタブに出るので、消したタブに戻す

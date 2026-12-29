@@ -113,6 +113,16 @@ final class CaptureRulesTests: XCTestCase {
         XCTAssertFalse(CaptureRules.hasFormatting(types: [text]))
     }
 
+    /// 上限を超えた書式は残さず、残せるものがなければ nil（前にコピーした書式を外す目印になる）
+    func testRecordableRichContent() {
+        let ok = Data(count: RichContent.maxBytes), big = Data(count: RichContent.maxBytes + 1)
+        let bigHTML = String(repeating: "x", count: RichContent.maxBytes + 1)
+        XCTAssertNil(RichContent.recordable(rtf: nil, html: nil))
+        XCTAssertNil(RichContent.recordable(rtf: big, html: bigHTML))
+        XCTAssertEqual(RichContent.recordable(rtf: ok, html: bigHTML), RichContent(rtf: ok, html: nil))
+        XCTAssertEqual(RichContent.recordable(rtf: big, html: "<b>a</b>"), RichContent(rtf: nil, html: "<b>a</b>"))
+    }
+
     /// ファイルを記録しない設定では、ファイル名の文字も記録しない
     func testSkippedFile() {
         let file = CaptureRules.fileURLType

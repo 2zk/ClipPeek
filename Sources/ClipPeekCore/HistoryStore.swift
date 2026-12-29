@@ -301,11 +301,23 @@ public final class HistoryStore {
         return removed
     }
 
-    /// 直近の履歴を消し、「取り消す」で戻せるように控えておく。戻すか、discardCleared で捨てるまで持つ
-    public func clearForUndo(since: Date) -> (batch: UUID, removed: [ClipItem]) {
+    /// 直近の履歴を消し、「取り消す」で戻せるように控えておく。戻すか、discardCleared で捨てるまで持つ。
+    /// 先に個別に消していた項目も、範囲に入っていれば ⌘Z で戻らないように捨て、forgotten で返す（呼び出し側で中身の画像を消す）
+    public func clearForUndo(since: Date) -> (batch: UUID, removed: [ClipItem], forgotten: [ClipItem]) {
         let batch = UUID(), removed = clear(since: since)
         cleared[batch] = removed
-        return (batch, removed)
+        return (batch, removed, forgetDeleted(since: since))
+    }
+
+    /// ⌘Z の控えのうち、since 以降にコピーした項目を捨てて返す。ピン留めしていた項目は残す
+    private func forgetDeleted(since: Date) -> [ClipItem] {
+        var forgotten: [ClipItem] = []
+        for n in undoStack.indices {
+            forgotten += undoStack[n].items.filter { !$0.pinned && $0.createdAt >= since }
+            undoStack[n].items.removeAll { !$0.pinned && $0.createdAt >= since }
+        }
+        undoStack.removeAll(where: \.items.isEmpty)
+        return forgotten
     }
 
     /// 「取り消す」で戻す。重複のために外した項目（呼び出し側で中身の画像を消す）を返す。もう戻せなければ nil
