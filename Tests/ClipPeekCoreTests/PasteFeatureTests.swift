@@ -21,6 +21,26 @@ final class PasteFeatureTests: XCTestCase {
         XCTAssertEqual(JoinedItems.count([.image, .image]), 0)
     }
 
+    /// ファイルだけを複数選んだときは、パスの文字ではなくファイルのまま渡す
+    func testOnlyFilesArePastedAsFiles() {
+        XCTAssertTrue(JoinedItems.asFiles([.file, .file], plain: false))
+        XCTAssertFalse(JoinedItems.asFiles([.file, .file], plain: true))
+        XCTAssertFalse(JoinedItems.asFiles([.file, .text], plain: false))
+        XCTAssertFalse(JoinedItems.asFiles([.file, .image], plain: false))
+        XCTAssertFalse(JoinedItems.asFiles([.file], plain: false))
+    }
+
+    /// 貼り付け先のウィンドウ名: 2 回目の ⌘Return でも、知らせた名前からまた変わっていれば貼らない
+    func testWindowTitleCheck() {
+        XCTAssertFalse(WindowTitleCheck.changed(from: "請求書", to: "請求書", confirming: false))
+        XCTAssertTrue(WindowTitleCheck.changed(from: "⠋ 作業中", to: "⠙ 作業中", confirming: false))
+        XCTAssertFalse(WindowTitleCheck.changed(from: "⠋ 作業中", to: "✳ 作業中", confirming: true))
+        XCTAssertTrue(WindowTitleCheck.changed(from: "請求書", to: "雑談", confirming: true))
+        XCTAssertTrue(WindowTitleCheck.changed(from: "資料1", to: "資料2", confirming: true))
+        XCTAssertTrue(WindowTitleCheck.changed(from: "請求書", to: nil, confirming: true))
+        XCTAssertFalse(WindowTitleCheck.changed(from: nil, to: nil, confirming: true))
+    }
+
     func testVolumesThatMayBlock() {
         let mounts = ["/", "/System/Volumes/Data", "/System/Volumes/Preboot", "/Volumes/外付け", "/Users/me/nas"]
         func f(_ p: String) -> Bool { VolumePaths.mayBlock(p, mounts: mounts) }

@@ -477,7 +477,7 @@ final class EditorController: NSObject {
                 return
             }
             let nowTitle = AX.title(w)
-            if nowTitle != target.windowTitle, !pendingTitleConfirm {
+            if WindowTitleCheck.changed(from: target.windowTitle, to: nowTitle, confirming: pendingTitleConfirm) {
                 target.windowTitle = nowTitle
                 self.target = target
                 pendingTitleConfirm = true

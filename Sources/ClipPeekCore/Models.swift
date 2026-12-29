@@ -87,6 +87,8 @@ public struct ClipItem: Codable, Identifiable, Equatable, Sendable {
     public var annotationBlobID: UUID?
     /// 編集して新しく入れた項目の、元の画像（ファイルのパスか、元の項目の id）。同じ画像を直したときは、この項目を更新する
     public var editedFrom: String?
+    /// 「見た目の大きさでコピー」で縮めた画像の、縮める前の画像のハッシュ。元の画像を塗りつぶしたら、こちらも作り直す（SPEC 9.2）
+    public var shrunkFrom: String?
     /// 注釈を確定した（これ以降は「それ以外の画像」として扱い、元を変えない。SPEC 9.2）
     public var annotationsFinalized: Bool?
     /// 画像に写っている文字（読み取った後だけ。nil はまだ読んでいない、空は文字がなかった。SPEC 5.6）

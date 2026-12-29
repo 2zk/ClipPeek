@@ -301,6 +301,7 @@ extension PanelController: NSCollectionViewDataSource, NSCollectionViewDelegate 
 
     func collectionView(_ collectionView: NSCollectionView, draggingSession session: NSDraggingSession, willBeginAt screenPoint: NSPoint, forItemsAt indexPaths: Set<IndexPath>) {
         grid.dragged = true
+        ItemWriter.addRemainingFiles(of: indexPaths.map(\.item).sorted().filter(rows.indices.contains).compactMap { rows[$0].clipItem }, to: session.draggingPasteboard)
     }
 
     func collectionView(_ collectionView: NSCollectionView, canDragItemsAt indexPaths: Set<IndexPath>, with event: NSEvent) -> Bool { true }

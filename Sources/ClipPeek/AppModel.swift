@@ -69,6 +69,8 @@ final class AppModel {
         }
     }
     private var pauseTimer: Timer?
+    /// 最後に「見た目の大きさでコピー」した画像（履歴から消した後も、クリップボードに残っていれば入れ替えるため）
+    private var lastShrunkCopy: (source: String, hash: String)?
     /// 次に履歴を保存し終えてから消す画像など
     private var blobsToDelete: [UUID] = []
 
@@ -487,9 +489,12 @@ final class AppModel {
     func prune() -> Bool {
         let removed = history.prune()
         removed.forEach(discardContent)
-        history.expiredUndoItems().forEach(discardContent)
+        discardExpiredUndo()
         return !removed.isEmpty
     }
+
+    /// もう ⌘Z で戻せない項目（期限切れと、控えの上限を超えたもの）の画像などを消す
+    private func discardExpiredUndo() { history.expiredUndoItems().forEach(discardContent) }
 
     private func discardContent(_ item: ClipItem) {
         item.blobIDs.forEach(deleteBlobAfterSave)
@@ -671,6 +676,7 @@ final class AppModel {
     func delete(_ ids: [UUID]) {
         guard !history.delete(ids).isEmpty else { return }
         undoJournal.record(.historyDelete)
+        discardExpiredUndo()
         historyDidChange()
     }
 
@@ -886,6 +892,54 @@ final class AppModel {
         guard showing else { return }
         let change = ClipboardMonitor.shared.writeOwnImage(png)
         if let itemID { lastRecorded = (change, itemID) }
+    }
+
+    /// 「見た目の大きさでコピー」した画像を、縮める前の画像と結び付けて覚える
+    func noteShrunkCopy(itemID: UUID?, source: String, hash: String) {
+        lastShrunkCopy = (source, hash)
+        guard let itemID, var item = history.item(id: itemID), item.shrunkFrom != source else { return }
+        item.shrunkFrom = source
+        history.update(item)
+        scheduleSave()
+    }
+
+    /// 撮った画像を編集したとき、それを縮めてコピーしておいた画像も、編集後の画像から作り直す
+    /// （塗りつぶす前の内容を、縮めたほうに残さないため。SPEC 9.2）。sources は、編集する前の画像のハッシュ
+    func updateShrunkCopies(of sources: Set<String>, image: CGImage, png: Data, scale: CGFloat) {
+        let items = history.items.filter { $0.shrunkFrom.map(sources.contains) ?? false }
+        let last = lastShrunkCopy.flatMap { sources.contains($0.source) ? $0 : nil }
+        guard !items.isEmpty || last != nil else { return }
+        guard let small = scale > 1 ? ImageCodec.resample(image, factor: 1 / scale) : image,
+              let smallPNG = ImageCodec.encode(small, type: .png, dpi: 72) else {
+            HUD.shared.show(L("縮めてコピーした画像は、編集前のままです", "The smaller copy still shows the unedited image"), duration: 4)
+            return
+        }
+        let source = ClipItem.imageHash(png), hash = ClipItem.imageHash(smallPNG)
+        var before = Set(items.map(\.contentHash))
+        if let last { before.insert(last.hash) }
+        for var item in items {
+            guard let store else { break }
+            let blob = UUID()
+            do { try store.writeBlob(smallPNG, id: blob) } catch {
+                reportSaveFailure(L("画像", "the image"), error)
+                continue
+            }
+            if let old = item.imageBlobID { deleteBlobAfterSave(old) }
+            item.imageBlobID = blob
+            item.ocrText = nil
+            item.imageWidth = small.width
+            item.imageHeight = small.height
+            item.imageBytes = smallPNG.count
+            item.contentHash = hash
+            item.shrunkFrom = source
+            history.update(item)
+            imageCache.removeObject(forKey: item.id as NSUUID)
+        }
+        if last != nil { lastShrunkCopy = (source, hash) }
+        replaceClipboardIfShowing(itemID: items.first?.id, previousHashes: before, png: smallPNG)
+        guard !items.isEmpty else { return }
+        clearThumbnails()
+        historyDidChange()
     }
 
     /// 注釈を確定する: 編集前の画像と注釈を消す。注釈は画像に焼き込まれた状態になる

@@ -53,6 +53,7 @@ extension PanelController: NSTableViewDataSource, NSTableViewDelegate {
     func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, willBeginAt screenPoint: NSPoint, forRowIndexes rowIndexes: IndexSet) {
         // ドラッグした行を選んだ状態にそろえる（選んでいない行を掴んだときも、その行を並べ替える）
         if !rowIndexes.isSubset(of: table.selectedRowIndexes) { table.selectRowIndexes(rowIndexes, byExtendingSelection: false) }
+        ItemWriter.addRemainingFiles(of: rowIndexes.filter(rows.indices.contains).compactMap { rows[$0].clipItem }, to: session.draggingPasteboard)
     }
 
     func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int, proposedDropOperation op: NSTableView.DropOperation) -> NSDragOperation {

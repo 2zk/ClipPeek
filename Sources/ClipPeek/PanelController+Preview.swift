@@ -198,6 +198,14 @@ extension PanelController {
             previewInfo.stringValue = L("合計 \(total)　まとめてファイルとして貼ります", "\(total) in total　Pasted together as files")
             return
         }
+        let items = selected.compactMap(\.clipItem)
+        if items.count == selected.count, JoinedItems.asFiles(items.map(\.kind), plain: false) {
+            let names = items.flatMap { ($0.files ?? []).map(\.fileName) }
+            setPreviewTitle(L("\(names.count) 個のファイルを選択", "\(names.count) files selected"))
+            setPreviewPlain(Self.clipped(names.joined(separator: "\n")))
+            previewInfo.stringValue = L("\(items.count) 件を選んでいます（まとめてファイルとして貼ります）", "\(items.count) items selected (pasted together as files)")
+            return
+        }
         if selected.count > 1 {
             // 先頭から、表示する分だけつなぐ（何千件も選んだときに、すべてをつながない）
             var joined = ""
@@ -255,6 +263,14 @@ extension PanelController {
         }
     }
 
+    /// ファイルの大きさと更新日
+    private static func fileDetails(_ path: String) -> String? {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: path) else { return nil }
+        let size = ByteCountFormatter.string(fromByteCount: (attrs[.size] as? Int64) ?? 0, countStyle: .file)
+        let mod = (attrs[.modificationDate] as? Date).map { DateFormatter.localizedString(from: $0, dateStyle: .medium, timeStyle: .short) } ?? ""
+        return L("\(size)　更新 \(mod)", "\(size)　Modified \(mod)")
+    }
+
     /// 文書の先頭を文字にする。UTF-8 で読めなければ Shift_JIS（Excel の CSV など）として読む
     static func decodeText(_ data: Data) -> String {
         // 途中で切った最後の文字が欠けていても UTF-8 と判定できるよう、末尾の数バイトを除いて試す
@@ -309,15 +325,22 @@ extension PanelController {
             FileTracker.shared.follow(item)
             model.ensureFileImageSaved(item)
             if files.count == 1, let f = files.first { setPreviewTitle(f.fileName, path: f.effectivePath) }
-            if files.count == 1, let f = files.first, f.isImageFile, let img = model.image(for: model.history.item(id: item.id) ?? item) {
+            let latest = model.history.item(id: item.id) ?? item
+            if files.count == 1, let f = files.first, f.isImageFile, let img = model.image(for: latest) {
                 previewTextScroll.isHidden = true
                 previewImage.isHidden = false
                 previewImage.image = img
-                // 移動したものは、コピーしたときのパスを出す（今のパスは一覧に出ている）
-                previewInfo.stringValue = model.fileExists(f)
-                    ? (f.currentPath == nil ? Self.folderText(f.effectivePath)
-                        : L("コピーしたとき: ", "When copied: ") + (f.originalPath as NSString).abbreviatingWithTildeInPath)
-                    : L("元のファイルは見つかりません。保存しておいた画像を表示しています", "Original file not found. Showing the saved image")
+                guard model.fileExists(f) else {
+                    previewInfo.stringValue = L("元のファイルは見つかりません。保存しておいた画像を表示しています", "Original file not found. Showing the saved image")
+                    return
+                }
+                var parts: [String] = []
+                if let w = latest.imageWidth, let h = latest.imageHeight { parts.append("\(w)×\(h) px") }
+                if FileProbe.shared.exists(f.effectivePath) == true, let d = Self.fileDetails(f.effectivePath) { parts.append(d) }
+                parts.append(Self.folderText(f.effectivePath))
+                // 移動したものは、コピーしたときのパスも並べる
+                if f.currentPath != nil { parts.append(L("コピーしたとき: ", "When copied: ") + (f.originalPath as NSString).abbreviatingWithTildeInPath) }
+                previewInfo.stringValue = parts.joined(separator: "　")
                 return
             }
             var lines: [String] = []
@@ -328,10 +351,8 @@ extension PanelController {
                 let exists = FileProbe.shared.exists(f.effectivePath)
                 if exists == nil {
                     lines.append(L("  確かめています…", "  Checking…"))
-                } else if exists == true, let attrs = try? FileManager.default.attributesOfItem(atPath: f.effectivePath) {
-                    let size = ByteCountFormatter.string(fromByteCount: (attrs[.size] as? Int64) ?? 0, countStyle: .file)
-                    let mod = (attrs[.modificationDate] as? Date).map { DateFormatter.localizedString(from: $0, dateStyle: .medium, timeStyle: .short) } ?? ""
-                    lines.append(L("  \(size)　更新 \(mod)", "  \(size)　Modified \(mod)"))
+                } else if exists == true, let details = Self.fileDetails(f.effectivePath) {
+                    lines.append("  " + details)
                 } else {
                     lines.append(L("  見つかりません", "  Not found"))
                 }

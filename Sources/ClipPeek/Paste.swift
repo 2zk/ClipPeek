@@ -44,8 +44,25 @@ final class PasteService {
     /// onPasted: 貼った項目の id（貼れなかったものは含めない）
     func pasteHistoryItems(_ items: [ClipItem], mode: PasteMode, target: NSRunningApplication?, onPasted: (([UUID]) -> Void)? = nil) {
         guard !items.isEmpty else { return }
-        let unconfirmed = Set(items.filter { ($0.files ?? []).contains { FileProbe.shared.exists($0.effectivePath) == nil } }.map(\.id))
-        let delivered = { onPasted?(PasteAndDelete.pastedIDs(items, unconfirmed: unconfirmed)) ?? () }
+        var unconfirmed = Set(items.filter { ($0.files ?? []).contains { FileProbe.shared.exists($0.effectivePath) == nil } }.map(\.id))
+        // すべてファイルなら、1 件だけ貼るときと同じくファイルのまま渡す（1 つも残っていなければ、下でパスを貼る）
+        if JoinedItems.asFiles(items.map(\.kind), plain: mode == .plain) {
+            let files = ItemWriter.existingFiles(items)
+            if !files.isEmpty {
+                let missing = items.filter { !($0.files ?? []).contains(where: model.fileExists) }
+                unconfirmed.formUnion(missing.map(\.id))
+                if files.count < Set(items.flatMap { ($0.files ?? []).map(\.effectivePath) }).count {
+                    HUD.shared.show(L("見つからないファイルは除いて貼りました", "Pasted without the files that couldn’t be found"))
+                }
+                let done = unconfirmed
+                paste(target: target, after: .restorePrevious, delivered: { onPasted?(PasteAndDelete.pastedIDs(items, unconfirmed: done)) }) {
+                    ItemWriter.writeFiles(files, to: $0)
+                }
+                return
+            }
+        }
+        let notPasted = unconfirmed
+        let delivered = { onPasted?(PasteAndDelete.pastedIDs(items, unconfirmed: notPasted)) ?? () }
         if items.count > 1 {
             let joined = joinedText(items)
             guard JoinedItems.count(items.map(\.kind)) > 0, !joined.isEmpty else {
@@ -101,10 +118,11 @@ final class PasteService {
                 model.recordOwnText(s, changeCount: change)
             }
         } else {
-            let joined = joinedText(items)
+            let files = JoinedItems.asFiles(items.map(\.kind), plain: mode == .plain) ? ItemWriter.existingFiles(items) : []
+            let joined = files.isEmpty ? joinedText(items) : ""
             ClipboardMonitor.shared.writeOwn { pb in
                 pb.clearContents()
-                pb.setString(joined, forType: .string)
+                if files.isEmpty { pb.setString(joined, forType: .string) } else { ItemWriter.writeFiles(files, to: pb) }
             }
         }
         model.historyDidChange()
@@ -197,6 +215,16 @@ enum ItemWriter {
         return paths.map { f.apply($0) }.joined(separator: "\n")
     }
 
+    /// 複数のファイル項目の、今あるファイル（同じファイルは 1 度だけ）。まだ確かめていないものは、あるものとして含める
+    static func existingFiles(_ items: [ClipItem]) -> [FileRef] {
+        var seen = Set<String>()
+        return items.flatMap { $0.files ?? [] }.filter { AppModel.shared.fileExists($0) && seen.insert($0.effectivePath).inserted }
+    }
+
+    static func writeFiles(_ files: [FileRef], to pb: NSPasteboard) {
+        FileWriter.write(files.map { URL(fileURLWithPath: $0.effectivePath) }, to: pb)
+    }
+
     static func write(_ item: ClipItem, mode: PasteMode, to pb: NSPasteboard) {
         switch item.kind {
         case .text:
@@ -216,6 +244,11 @@ enum ItemWriter {
             let files = item.files ?? []
             // 外付けなどでまだ確かめていないものは、あるものとして渡す（ここで待つと、応答しないディスクで固まる）
             let existing = files.filter(AppModel.shared.fileExists)
+            // 複数の画像ファイルは、すべての画像を渡す（1 つ目しか受け取らないアプリもある）
+            if mode == .imageOnly, files.count > 1 {
+                let images = existing.filter { FileProbe.shared.exists($0.effectivePath) == true }.map { URL(fileURLWithPath: $0.effectivePath) }
+                if FileWriter.writeImages(images, to: pb) { return }
+            }
             if mode == .imageOnly, let data = AppModel.shared.imageData(for: item) {
                 writeImage(data, to: pb)
                 return
@@ -261,6 +294,15 @@ enum ItemWriter {
         if data.count <= 4 * 1024 * 1024, let tiff = NSImage(data: data)?.tiffRepresentation {
             p.setData(tiff, forType: .tiff)
         }
+    }
+
+    /// 複数のファイルの項目をドラッグするとき、dragWriter で渡した 1 つ目のほかのファイル。
+    /// 1 行からは 1 つしか渡せないので、ドラッグが始まってから足す
+    static func addRemainingFiles(of items: [ClipItem], to pb: NSPasteboard) {
+        let rest = items.filter { $0.kind == .file }
+            .flatMap { ($0.files ?? []).filter(AppModel.shared.fileExists).dropFirst() }
+            .map { URL(fileURLWithPath: $0.effectivePath) as NSURL }
+        if !rest.isEmpty { pb.writeObjects(rest) }
     }
 
     /// ドラッグ用

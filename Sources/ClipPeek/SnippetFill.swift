@@ -42,7 +42,16 @@ enum SnippetExpander {
     /// 展開する。入力欄があれば入力画面を出す。取りやめたら nil を返す。
     /// 複数のときは、入力欄をまとめて 1 回だけ尋ね、本文を区切りでつなぐ（書式・画像・カーソル位置は使わない）
     static func expand(_ snippets: [Snippet], separator: String, completion: @escaping (SnippetContent?) -> Void) {
-        guard !snippets.isEmpty else { return completion(nil) }
+        expandEach(snippets) { contents in
+            guard let contents, !contents.isEmpty else { return completion(nil) }
+            completion(contents.count == 1 ? contents[0]
+                       : SnippetContent(text: contents.map(\.text).joined(separator: separator), rtf: nil, imagePNG: nil, cursorOffsetFromEnd: nil))
+        }
+    }
+
+    /// つながずに、1 つずつ展開する（順番に貼るとき）。入力欄は、まとめて 1 回だけ尋ねる。取りやめたら nil を返す
+    static func expandEach(_ snippets: [Snippet], completion: @escaping ([SnippetContent]?) -> Void) {
+        guard !snippets.isEmpty else { return completion([]) }
         let ctx = context()
         let prepared = snippets.map { SnippetTemplate.prepare(body: $0.body, raw: $0.raw, title: $0.title, context: ctx) }
         var fields: [TemplateField] = []
@@ -52,12 +61,9 @@ enum SnippetExpander {
             if let problem = outputs.flatMap(\.problems).first {
                 HUD.shared.show(L("スニペットの書き方に問題があります: \(problem.ja)", "There's a problem with the snippet: \(problem.en)"), duration: 4)
             }
-            if snippets.count == 1, let s = snippets.first, let out = outputs.first {
-                completion(SnippetContent(text: out.text, rtf: richText(s, edits: out.edits), imagePNG: s.imagePNG,
-                                          cursorOffsetFromEnd: out.cursorOffsetFromEnd))
-            } else {
-                completion(SnippetContent(text: outputs.map(\.text).joined(separator: separator), rtf: nil, imagePNG: nil, cursorOffsetFromEnd: nil))
-            }
+            completion(zip(snippets, outputs).map { s, out in
+                SnippetContent(text: out.text, rtf: richText(s, edits: out.edits), imagePNG: s.imagePNG, cursorOffsetFromEnd: out.cursorOffsetFromEnd)
+            })
         }
         if fields.isEmpty { return finish([:], [:]) }
         let title = snippets.count == 1 ? snippets[0].title : L("\(snippets.count) 件のスニペット", "\(snippets.count) snippets")
@@ -73,10 +79,15 @@ enum SnippetExpander {
         return attr.rtfData
     }
 
-    /// 展開して、貼り付け先に貼る。貼った後は前のクリップボードに戻す（SPEC 5.7）
-    static func paste(_ snippets: [Snippet], target: NSRunningApplication?) {
+    /// 展開して、貼り付け先に貼る。貼った後は前のクリップボードに戻す（SPEC 5.7）。
+    /// plain なら書式を外し、本文があれば画像も渡さない（画像だけのスニペットは、画像を貼る）
+    static func paste(_ snippets: [Snippet], plain: Bool = false, target: NSRunningApplication?) {
         expand(snippets, separator: AppModel.shared.settings.separator.string) { content in
-            guard let content else { return }
+            guard var content else { return }
+            if plain {
+                content.rtf = nil
+                if !content.text.isEmpty { content.imagePNG = nil }
+            }
             let cursor = content.cursorOffsetFromEnd
             PasteService.shared.paste(target: target, after: .restorePrevious, then: {
                 // {{cursor}} の位置へ ← で戻す。アプリによっては効かない（SPEC 7.3）
@@ -97,7 +108,7 @@ enum SnippetExpander {
         }
     }
 
-    /// 入力欄を埋めずに、初期値と自動で入る値だけで展開する（順番に貼るなど、入力画面を出せないとき）
+    /// 入力欄を埋めずに、初期値と自動で入る値だけで展開する（ほかの項目と一緒にエディタに入れるなど、入力画面を出せないとき）
     static func expandWithoutForm(_ s: Snippet) -> String {
         SnippetTemplate.prepare(body: s.body, raw: s.raw, title: s.title, context: context()).render().text
     }

@@ -521,6 +521,8 @@ final class PanelController: NSObject {
             t = PanelTab.fallback
         }
         tab = t
+        // ショートカットで開いたタブも、次に開くときの「前回のタブ」にする（隠したタブの代わりに出したものは覚えない）
+        if requested == t { rememberTab(t) }
         rebuildTabs()
         searchField.stringValue = ""
         searchEditSerials = []
@@ -686,13 +688,18 @@ final class PanelController: NSObject {
         if t != .snippets { snippetFolderFilter = nil }
         tab = t
         rebuildTabs()
+        rememberTab(t)
+        reload(selectFirst: true)
+        updateModeLabel()
+        updateFooter()
+    }
+
+    /// 最後に見ていたタブとして覚える（SPEC 4.2）
+    private func rememberTab(_ t: PanelTab) {
         model.updateSettings { s in
             s.lastTab = t.key
             if t.registeredFolder != nil { s.lastFolderTab = t.key }
         }
-        reload(selectFirst: true)
-        updateModeLabel()
-        updateFooter()
     }
 
     func cycleTab(_ delta: Int) {

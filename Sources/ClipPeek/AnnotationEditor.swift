@@ -609,6 +609,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
                 model.replaceImage(itemID: itemID, png: png, pixelSize: size, original: baseData, document: docJSON)
             }
             model.replaceClipboardIfShowing(itemID: itemID, previousHashes: previous, png: png)
+            model.updateShrunkCopies(of: previous, image: out, png: png, scale: doc.effectiveScale)
         case .historyImage, .file:
             if let key = origin.editedFromKey, let baseData {
                 model.upsertEditedImage(key: key, png: png, pixelSize: size, original: baseData, document: docJSON)

@@ -125,7 +125,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
     }
 
     private func present(_ w: NSWindow) {
-        PanelController.shared.close()
+        PanelController.shared.closeUnlessFixed()
         NSApp.activate(ignoringOtherApps: true)
         if !w.isVisible { w.center() }
         w.makeKeyAndOrderFront(nil)

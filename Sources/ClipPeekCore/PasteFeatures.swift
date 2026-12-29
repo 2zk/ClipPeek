@@ -14,6 +14,26 @@ public enum PasteAndDelete {
 public enum JoinedItems {
     /// つなげる項目の数。画像は文字にできないので除く。0 なら、つなぐものがない
     public static func count(_ kinds: [ClipKind]) -> Int { kinds.filter { $0 != .image }.count }
+
+    /// つながずに、ファイルのまま一度に渡すか。選んだものがすべてファイルで、書式なし（パス）で貼るのではないとき
+    public static func asFiles(_ kinds: [ClipKind], plain: Bool) -> Bool {
+        !plain && kinds.count > 1 && kinds.allSatisfy { $0 == .file }
+    }
+}
+
+/// エディタの貼り付け先のウィンドウ名が、表示していた名前から変わったか（SPEC 4.6）
+public enum WindowTitleCheck {
+    /// confirming: 名前が変わったことを知らせた後の、2 回目の ⌘Return か。
+    /// 題に回る記号（⠋ や ✳）を出すターミナルなどでは、知らせるたびにまた変わり、いつまでも貼れない。
+    /// そのため 2 回目だけは、記号と空白の違いを無視する。文字や数字が違えば、別の画面とみてまた知らせる
+    public static func changed(from shown: String?, to now: String?, confirming: Bool) -> Bool {
+        guard confirming else { return shown != now }
+        return core(shown) != core(now)
+    }
+
+    private static func core(_ title: String?) -> String? {
+        title.map { String(String.UnicodeScalarView($0.unicodeScalars.filter { !CharacterSet.symbols.contains($0) && !CharacterSet.whitespaces.contains($0) })) }
+    }
 }
 
 // MARK: - 修飾キーの割り当て（SPEC 5.7）

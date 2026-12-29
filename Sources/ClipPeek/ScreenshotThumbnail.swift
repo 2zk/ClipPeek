@@ -235,8 +235,15 @@ final class ThumbnailView: NSView, NSDraggingSource {
 
     // MARK: ボタン
 
+    /// 履歴の項目の今の画像。サムネイルを出している間に画像タブから塗りつぶしたとき、塗りつぶす前の画像を渡さないように
+    private var currentPNG: Data {
+        let model = AppModel.shared
+        guard let id = thumb.editID, let item = model.history.item(id: id), item.kind == .image else { return thumb.png }
+        return model.imageData(for: item) ?? thumb.png
+    }
+
     @objc private func copyImage() {
-        ClipboardMonitor.shared.writeOwnImage(thumb.png)
+        ClipboardMonitor.shared.writeOwnImage(currentPNG)
         HUD.shared.show(L("スクリーンショットをコピーしました", "Copied the screenshot"))
         closeThumb()
     }
@@ -247,7 +254,8 @@ final class ThumbnailView: NSView, NSDraggingSource {
     }
 
     @objc private func copySmall() {
-        ScreenshotOutput.copyAtDisplaySize(thumb.png, scale: ImageCodec.scale(of: thumb.png))
+        let png = currentPNG
+        ScreenshotOutput.copyAtDisplaySize(png, scale: ImageCodec.scale(of: png))
         closeThumb()
     }
 

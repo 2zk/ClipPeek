@@ -85,7 +85,8 @@ extension PanelController {
         case (kVK_ANSI_E, [.command]): openInEditor(); return true
         case (kVK_ANSI_N, [.command]):
             guard !insertMode else { return true }
-            close()
+            let target = currentPasteTarget
+            closeUnlessFixed()
             EditorController.shared.openNew(target: target)
             return true
         case (kVK_ANSI_L, [.command]): toggleFixed(); return true

@@ -74,7 +74,7 @@ extension PanelController {
                 }
             } else if case .snippet = selected[0] {
                 // 入力欄があれば入力画面を出し、自動で入る値を埋めてから貼る（SPEC 7.3）
-                SnippetExpander.paste(selected.compactMap(\.snippet), target: target)
+                SnippetExpander.paste(selected.compactMap(\.snippet), plain: mode == .plain, target: target)
             } else {
                 PasteService.shared.pasteHistoryItems(items, mode: mode, target: target, onPasted: onPasted)
             }
@@ -109,25 +109,33 @@ extension PanelController {
         if insertMode { return activate(.plain) }
         if reversed { selected.reverse() }
         let plain = model.settings.alwaysPlainText
-        let entries: [SequencePasteFlow.Entry] = selected.compactMap { row in
-            switch row {
-            case .item(let i):
-                let label = i.name ?? (i.kind == .text ? TextClassifier.excerpt(i.text ?? "", limit: 30) : (i.kind == .image ? L("画像", "Image") : (i.files?.first?.fileName ?? L("ファイル", "File"))))
-                return .init(label: label) { ItemWriter.write(i, mode: plain && i.kind == .text ? .plain : .normal, to: $0) }
-            case .snippet(_, let s):
-                // 順番に貼る間は入力画面を出せないので、入力欄は初期値で埋める。
-                // 始める時点で展開しておく（書くときはクリップボードを空にした後なので、{{clipboard}} が空になってしまう）
-                let text = SnippetExpander.expandWithoutForm(s)
-                return .init(label: s.title) { pb in
-                    SnippetContent(text: text, rtf: nil, imagePNG: s.imagePNG, cursorOffsetFromEnd: nil).write(to: pb)
+        // 始められないと分かっているとき（自動で貼り付けない設定、許可がない）は、入力画面を出さない。理由は SequencePaster が知らせる
+        let canStart = model.settings.autoPaste && AX.isTrusted
+        pasteFromPanel { target in
+            let snippets = canStart ? selected.compactMap(\.snippet) : []
+            // スニペットの入力欄は、始める前にまとめて尋ねる（SPEC 7.3）。やめたら始めない。
+            // 自動で入る値も、ここで展開しておく（書くときはクリップボードを空にした後なので、{{clipboard}} が空になってしまう）
+            SnippetExpander.expandEach(snippets) { contents in
+                guard var contents = contents.map({ $0[...] }) else { return }
+                let entries: [SequencePasteFlow.Entry] = selected.compactMap { row in
+                    switch row {
+                    case .item(let i):
+                        let label = i.name ?? (i.kind == .text ? TextClassifier.excerpt(i.text ?? "", limit: 30) : (i.kind == .image ? L("画像", "Image") : (i.files?.first?.fileName ?? L("ファイル", "File"))))
+                        return .init(label: label) { ItemWriter.write(i, mode: plain && i.kind == .text ? .plain : .normal, to: $0) }
+                    case .snippet(_, let s):
+                        let text = contents.popFirst()?.text ?? s.body
+                        return .init(label: s.title) { pb in
+                            SnippetContent(text: text, rtf: nil, imagePNG: s.imagePNG, cursorOffsetFromEnd: nil).write(to: pb)
+                        }
+                    case .file(let f):
+                        return .init(label: f.name) { FileWriter.write([f.url], to: $0) }
+                    case .snippetFolder:
+                        return nil
+                    }
                 }
-            case .file(let f):
-                return .init(label: f.name) { FileWriter.write([f.url], to: $0) }
-            case .snippetFolder:
-                return nil
+                SequencePaster.shared.start(entries, target: target)
             }
         }
-        pasteFromPanel { SequencePaster.shared.start(entries, target: $0) }
     }
 
     /// 変換してから貼る（SPEC 5.8）。貼った後は元の項目に戻し、変換したものは履歴に残さない
@@ -176,6 +184,13 @@ extension PanelController {
         hideForPaste()
         paste(target)
         if wasFixed { reappearAfterPaste() }
+    }
+
+    /// エディタや設定などの別の窓を開く前に、パネルを閉じる。固定中は、出したままにする（SPEC 4.3）
+    func closeUnlessFixed() {
+        guard fixed else { return close() }
+        closeQuickLook()
+        footer.hidePopover()
     }
 
     /// 貼り付けの前に、キー入力を貼り付け先へ返す
@@ -245,6 +260,8 @@ extension PanelController {
                                 : L("画像はまとめてコピーできません。1 つずつコピーしてください", "Images can’t be copied together. Copy them one at a time"))
             } else if items.count == 1 {
                 HUD.shared.show(L("クリップボードにコピーしました", "Copied to the clipboard"), duration: 1.2)
+            } else if JoinedItems.asFiles(items.map(\.kind), plain: false), !ItemWriter.existingFiles(items).isEmpty {
+                HUD.shared.show(L("\(copied) 件をファイルとしてコピーしました", "Copied \(copied) items as files"), duration: 1.2)
             } else if copied < items.count {
                 HUD.shared.show(L("画像は除いて、\(copied) 件をコピーしました", "Copied \(copied) \(copied == 1 ? "item" : "items"), leaving out images"))
             } else {
@@ -253,7 +270,7 @@ extension PanelController {
         } else if case .snippet? = selectedRows.first {
             // 貼るときと同じく、選んだスニペットをすべてつなぐ（入力欄があれば尋ねる）
             let snippets = selectedRows.compactMap(\.snippet)
-            close()
+            closeUnlessFixed()
             SnippetExpander.copy(snippets)
         } else if !selectedFiles.isEmpty {
             FileWriter.copyAndRecord(selectedFiles.map(\.url))
@@ -352,7 +369,8 @@ extension PanelController {
             if let image = selectedItems.first(where: { $0.kind == .image || $0.isAllImageFiles }) {
                 openAnnotationEditor(item: image)
             } else if case .snippet(_, let s)? = selectedRows.first {
-                close()
+                let target = currentPasteTarget
+                closeUnlessFixed()
                 EditorController.shared.open(text: s.body, target: target, notice: nil)
             }
             return
@@ -368,7 +386,8 @@ extension PanelController {
                 texts.append(i.text ?? "")
             }
         }
-        close()
+        let target = currentPasteTarget
+        closeUnlessFixed()
         EditorController.shared.open(text: texts.joined(separator: model.settings.separator.string), target: target, notice: notice)
     }
 }

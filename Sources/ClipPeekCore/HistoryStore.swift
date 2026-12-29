@@ -20,6 +20,8 @@ public final class HistoryStore {
 
     /// 削除の取り消し（直近 10 回、10 分以内）
     private var undoStack: [(date: Date, items: [ClipItem])] = []
+    /// 控えの上限を超えて押し出され、もう戻せない項目。中身の画像を消すために、expiredUndoItems で渡すまで持つ
+    private var pushedOut: [ClipItem] = []
     public static let undoLimit = 10
     public static let undoWindow: TimeInterval = 10 * 60
 
@@ -190,7 +192,9 @@ public final class HistoryStore {
         items.removeAll { idSet.contains($0.id) }
         undoStack.append((now, removed))
         if undoStack.count > HistoryStore.undoLimit {
-            undoStack.removeFirst(undoStack.count - HistoryStore.undoLimit)
+            let extra = undoStack.count - HistoryStore.undoLimit
+            pushedOut += undoStack.prefix(extra).flatMap(\.items)
+            undoStack.removeFirst(extra)
         }
         return removed
     }
@@ -243,10 +247,13 @@ public final class HistoryStore {
     }
 
     /// 取り消しの控えから、期限切れのものを外して返す（中身の画像を消すため）。
+    /// 控えの上限（10 回分）を超えて押し出されたものも、一度だけ返す
     public func expiredUndoItems(now: Date = Date()) -> [ClipItem] {
+        let pushedOut = pushedOut
+        self.pushedOut = []
         let expired = undoStack.filter { now.timeIntervalSince($0.date) > HistoryStore.undoWindow }
         undoStack.removeAll { now.timeIntervalSince($0.date) > HistoryStore.undoWindow }
-        return expired.flatMap(\.items)
+        return pushedOut + expired.flatMap(\.items)
     }
 
     /// 取り消しの控えにある項目（画像の中身を消さないために使う）
@@ -258,7 +265,8 @@ public final class HistoryStore {
     /// 取り消しの控えを捨てて、その項目を返す（「すべて消す」の後に ⌘Z で戻らないように。画像も消すため）
     @discardableResult
     public func discardUndo() -> [ClipItem] {
-        let held = itemsHeldForUndo
+        let held = pushedOut + itemsHeldForUndo
+        pushedOut = []
         undoStack.removeAll()
         return held
     }

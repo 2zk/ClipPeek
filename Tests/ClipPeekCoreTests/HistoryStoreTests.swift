@@ -216,6 +216,31 @@ final class HistoryStoreTests: XCTestCase {
         XCTAssertNil(store.undoDelete())
     }
 
+    /// 控えの上限を超えて戻せなくなった項目は、画像を消せるよう一度だけ渡す
+    func testDeletesBeyondUndoLimitAreHandedBack() {
+        let store = HistoryStore()
+        var ids: [UUID] = []
+        for i in 0..<(HistoryStore.undoLimit + 2) {
+            guard case .added(let id) = store.add(ClipItem(kind: .text, text: "\(i)", contentHash: "t:\(i)")) else { return XCTFail() }
+            ids.append(id)
+        }
+        ids.forEach { store.delete([$0]) }
+        XCTAssertEqual(store.expiredUndoItems().map(\.id), Array(ids.prefix(2)))
+        XCTAssertEqual(store.expiredUndoItems(), [])
+        XCTAssertEqual(store.itemsHeldForUndo.count, HistoryStore.undoLimit)
+        XCTAssertEqual(store.undoDelete()?.map(\.id), [ids.last!])
+    }
+
+    /// 前の版で保存した、縮める前の画像の印がない項目も読める
+    func testDecodesItemWithoutShrunkFrom() throws {
+        var item = ClipItem(kind: .image, contentHash: "i:a")
+        let old = try JSONEncoder().encode(item)
+        XCTAssertFalse(String(decoding: old, as: UTF8.self).contains("shrunkFrom"))
+        XCTAssertNil(try JSONDecoder().decode(ClipItem.self, from: old).shrunkFrom)
+        item.shrunkFrom = "i:b"
+        XCTAssertEqual(try JSONDecoder().decode(ClipItem.self, from: JSONEncoder().encode(item)).shrunkFrom, "i:b")
+    }
+
     func testTouchMovesToTopForCopiedOrder() {
         let store = HistoryStore(sortOrder: .copied)
         store.add(ClipItem(kind: .text, text: "a", contentHash: "t:a"), now: Date(timeIntervalSince1970: 1))

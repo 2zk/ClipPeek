@@ -449,26 +449,43 @@ final class FolderService {
 /// フォルダタブのファイルをクリップボードに書く（SPEC 6.4: 画像ファイルは画像の中身も一緒に渡す）
 enum FileWriter {
     static func write(_ urls: [URL], to pb: NSPasteboard) {
+        LazyImageFileProvider.current = []
         var items: [NSPasteboardItem] = []
         for u in urls {
             let p = NSPasteboardItem()
             p.setString(u.absoluteString, forType: .fileURL)
             p.setString(u.lastPathComponent, forType: .string)
-            // 画像ファイル 1 つのときは、画像としても貼れるようにする。中身は貼り付け先が求めたときに読む
-            // （最大 50 MB のファイルを、貼る前にメインスレッドで読まないように）
-            let ext = u.pathExtension.lowercased()
-            if urls.count == 1, FileRef.imageExtensions.contains(ext),
-               let attrs = try? FileManager.default.attributesOfItem(atPath: u.path),
-               let size = attrs[.size] as? Int, size <= 50 * 1024 * 1024,
-               let native = ext == "png" ? .png : UTType(filenameExtension: ext).flatMap({ $0.conforms(to: .image) ? NSPasteboard.PasteboardType($0.identifier) : nil }) {
-                let provider = LazyImageFileProvider(url: u, nativeType: native)
-                // TIFF は、前と同じく小さいものだけ（作るのに時間がかかるため）
-                p.setDataProvider(provider, forTypes: size <= 4 * 1024 * 1024 ? [native, .tiff] : [native])
-                LazyImageFileProvider.current = provider
-            }
+            // 画像ファイル 1 つのときは、画像としても貼れるようにする
+            if urls.count == 1 { provideImage(u, on: p) }
             items.append(p)
         }
         pb.writeObjects(items)
+    }
+
+    /// 画像ファイルを、ファイルとしてではなく画像として書く。書ける画像がなければ、何も書かずに false
+    static func writeImages(_ urls: [URL], to pb: NSPasteboard) -> Bool {
+        LazyImageFileProvider.current = []
+        let items = urls.compactMap { u -> NSPasteboardItem? in
+            let p = NSPasteboardItem()
+            return provideImage(u, on: p) ? p : nil
+        }
+        return !items.isEmpty && pb.writeObjects(items)
+    }
+
+    /// 画像ファイルの中身を、貼り付け先が求めたときに読んで渡す
+    /// （最大 50 MB のファイルを、貼る前にメインスレッドで読まないように）。画像でないか大きすぎれば false
+    @discardableResult
+    private static func provideImage(_ u: URL, on p: NSPasteboardItem) -> Bool {
+        let ext = u.pathExtension.lowercased()
+        guard FileRef.imageExtensions.contains(ext),
+              let attrs = try? FileManager.default.attributesOfItem(atPath: u.path),
+              let size = attrs[.size] as? Int, size <= 50 * 1024 * 1024,
+              let native = ext == "png" ? .png : UTType(filenameExtension: ext).flatMap({ $0.conforms(to: .image) ? NSPasteboard.PasteboardType($0.identifier) : nil }) else { return false }
+        let provider = LazyImageFileProvider(url: u, nativeType: native)
+        // TIFF は、前と同じく小さいものだけ（作るのに時間がかかるため）
+        p.setDataProvider(provider, forTypes: size <= 4 * 1024 * 1024 ? [native, .tiff] : [native])
+        LazyImageFileProvider.current.append(provider)
+        return true
     }
 
     /// ファイルの ⌘C: クリップボードに残し、ファイルタブにも記録する（SPEC 5.7）
@@ -478,9 +495,13 @@ enum FileWriter {
             pb.clearContents()
             write(urls, to: pb)
         }
-        if model.settings.recordFiles {
-            model.add(.files(paths: urls.map(\.path), sourceBundleID: Bundle.main.bundleIdentifier, sourceAppName: ClipItem.ownSourceName),
-                      imageData: nil, changeCount: change)
+        if model.settings.recordFiles,
+           let id = model.add(.files(paths: urls.map(\.path), sourceBundleID: Bundle.main.bundleIdentifier, sourceAppName: ClipItem.ownSourceName),
+                              imageData: nil, changeCount: change) {
+            // Finder でコピーしたときと同じく、移動を追うための情報と、画像ファイルの中身を残す（SPEC 5.10）。
+            // フォルダタブに出ているファイルなので、読む許可はもう得ている
+            FileTracker.shared.remember(id)
+            if let saved = model.history.item(id: id) { model.ensureFileImageSaved(saved) }
         }
         HUD.shared.show(urls.count == 1 ? L("ファイルをコピーしました", "Copied the file") : L("\(urls.count) 個のファイルをコピーしました", "Copied \(urls.count) files"), duration: 1.2)
     }
@@ -489,7 +510,7 @@ enum FileWriter {
 /// 画像ファイルの中身を、貼り付け先が求めたときに読んで渡す
 final class LazyImageFileProvider: NSObject, NSPasteboardItemDataProvider {
     /// 最後に書いたもの。クリップボードが使い終えるまで持っておく
-    static var current: LazyImageFileProvider?
+    static var current: [LazyImageFileProvider] = []
     let url: URL
     let nativeType: NSPasteboard.PasteboardType
 
@@ -513,6 +534,6 @@ final class LazyImageFileProvider: NSObject, NSPasteboardItemDataProvider {
     }
 
     func pasteboardFinishedWithDataProvider(_ pasteboard: NSPasteboard) {
-        if Self.current === self { Self.current = nil }
+        Self.current.removeAll { $0 === self }
     }
 }
