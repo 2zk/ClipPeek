@@ -42,8 +42,15 @@ enum AnnotationRenderer {
         NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
         var all = doc.annotations.filter { $0.id != skip }
         if let extra { all.append(extra) }
-        for a in all where a.tool != .spotlight && a.tool != .crop {
-            draw(a, doc: doc, base: base, ctx: ctx)
+        let lastMosaic = all.lastIndex { $0.tool == .mosaic }
+        let source = lastMosaic == nil ? nil : MosaicSource(all, size: size, base: base)
+        for (i, a) in all.enumerated() where a.tool != .spotlight && a.tool != .crop {
+            if a.tool == .mosaic {
+                drawMosaic(a.rect, doc: doc, source: source, ctx: ctx)
+            } else {
+                draw(a, doc: doc, ctx: ctx)
+                if let lastMosaic, i < lastMosaic { source?.paint { draw(a, doc: doc, ctx: $0) } }
+            }
         }
         // スポットライト: 選んだ範囲の外側を暗くする
         let spots = all.filter { $0.tool == .spotlight && $0.rect.width > 0 && $0.rect.height > 0 }
@@ -72,7 +79,7 @@ enum AnnotationRenderer {
         CGColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: alpha ?? c.a)
     }
 
-    private static func draw(_ a: Annotation, doc: AnnotationDocument, base: CGImage, ctx: CGContext) {
+    private static func draw(_ a: Annotation, doc: AnnotationDocument, ctx: CGContext) {
         let w = CGFloat(a.width)
         let color = cgColor(a.color)
         ctx.saveGState()
@@ -92,8 +99,6 @@ enum AnnotationRenderer {
             // 元の内容が透けないよう、不透明で塗る
             ctx.setFillColor(cgColor(a.color, alpha: 1))
             ctx.fill(a.rect)
-        case .mosaic:
-            drawMosaic(a.rect, doc: doc, base: base, ctx: ctx)
         case .line, .arrow:
             guard a.points.count >= 2 else { return }
             let p0 = a.points[0], p1 = a.points[a.points.count - 1]
@@ -176,25 +181,72 @@ enum AnnotationRenderer {
                 let pad = calloutPadding(a)
                 calloutString(text, a).draw(at: CGPoint(x: box.minX + pad, y: box.minY + pad))
             }
-        case .spotlight, .crop, .select:
+        case .mosaic, .spotlight, .crop, .select:
             break
         }
     }
 
-    /// モザイク: 元の画像を粗いマスにして塗る（細かいモザイクやぼかしは使わない。SPEC 9.2）
-    private static func drawMosaic(_ rect: CGRect, doc: AnnotationDocument, base: CGImage, ctx: CGContext) {
-        let r = rect.integral.intersection(CGRect(origin: .zero, size: doc.size))
-        guard r.width >= 1, r.height >= 1, let piece = base.cropping(to: r) else { return }
+    /// モザイクのマスを作るための絵。元の画像に、そのモザイクより下の注釈を重ねたもの。
+    /// 元の画像だけから作ると、塗りつぶしの上にモザイクを重ねたときに、隠した内容のマスが出てしまう（SPEC 9.2）。
+    /// 画面に描くときの ctx からは絵を取り出せないので、モザイクのある範囲だけを別に描いておく
+    private struct MosaicSource {
+        let area: CGRect
+        let ctx: CGContext
+
+        init?(_ annotations: [Annotation], size: CGSize, base: CGImage) {
+            let rects = annotations.filter { $0.tool == .mosaic }.map { mosaicRect($0.rect, size: size) }.filter { !$0.isEmpty }
+            guard let first = rects.first else { return nil }
+            area = rects.dropFirst().reduce(first) { $0.union($1) }
+            guard let ctx = makeContext(Int(area.width), Int(area.height)) else { return nil }
+            self.ctx = ctx
+            ctx.translateBy(x: 0, y: area.height)
+            ctx.scaleBy(x: 1, y: -1)
+            ctx.translateBy(x: -area.minX, y: -area.minY)
+            drawImage(base, in: CGRect(origin: .zero, size: size), ctx: ctx, interpolation: .none)
+        }
+
+        func paint(_ body: (CGContext) -> Void) {
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+            body(ctx)
+            NSGraphicsContext.restoreGraphicsState()
+        }
+
+        func piece(_ r: CGRect) -> CGImage? { ctx.makeImage()?.cropping(to: r.offsetBy(dx: -area.minX, dy: -area.minY)) }
+    }
+
+    private static func mosaicRect(_ rect: CGRect, size: CGSize) -> CGRect {
+        let r = rect.integral.intersection(CGRect(origin: .zero, size: size))
+        return r.width >= 1 && r.height >= 1 ? r : .zero
+    }
+
+    /// モザイク: 下に見えている絵を粗いマスにして塗る（細かいモザイクやぼかしは使わない。SPEC 9.2）
+    private static func drawMosaic(_ rect: CGRect, doc: AnnotationDocument, source: MosaicSource?, ctx: CGContext) {
+        let r = mosaicRect(rect, size: doc.size)
+        guard !r.isEmpty else { return }
         let block = CGFloat(AnnotationGeometry.mosaicBlock(for: r, scale: doc.scale))
         let cols = max(1, Int((r.width / block).rounded(.up))), rows = max(1, Int((r.height / block).rounded(.up)))
-        guard let small = makeContext(cols, rows) else { return }
+        guard let source, let piece = source.piece(r), let small = makeContext(cols, rows) else { return cover(r, ctx: ctx) }
         small.interpolationQuality = .medium
         small.draw(piece, in: CGRect(x: 0, y: 0, width: cols, height: rows))
-        guard let tiles = small.makeImage() else { return }
+        guard let tiles = small.makeImage() else { return cover(r, ctx: ctx) }
         // 縮めた絵（1 マス 1 px）を、補間せずに範囲いっぱいへ引き伸ばす
+        func put(_ ctx: CGContext) {
+            ctx.saveGState()
+            ctx.clip(to: r)
+            drawImage(tiles, in: r, ctx: ctx, interpolation: .none)
+            ctx.restoreGState()
+        }
+        put(ctx)
+        // 上に重ねる次のモザイクは、このモザイクから作る
+        source.paint(put)
+    }
+
+    /// マスを作れなかったとき。隠したつもりの内容が見えたままにならないよう、塗ってしまう
+    private static func cover(_ r: CGRect, ctx: CGContext) {
         ctx.saveGState()
-        ctx.clip(to: r)
-        drawImage(tiles, in: CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height), ctx: ctx, interpolation: .none)
+        ctx.setFillColor(NSColor.gray.cgColor)
+        ctx.fill(r)
         ctx.restoreGState()
     }
 

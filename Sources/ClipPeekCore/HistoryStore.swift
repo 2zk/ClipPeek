@@ -71,10 +71,21 @@ public final class HistoryStore {
         items.first { $0.id == id }
     }
 
+    /// 消した後、まだ ⌘Z で戻せる項目も含めて探す
+    public func itemOrHeld(id: UUID) -> ClipItem? {
+        item(id: id) ?? itemsHeldForUndo.first { $0.id == id }
+    }
+
+    /// 項目の内容を入れ替える。消した後の項目は、取り消しの控えの中で入れ替える
+    /// （塗りつぶす前の画像が、⌘Z で戻ってこないように）
     public func update(_ item: ClipItem) {
         if let idx = items.firstIndex(where: { $0.id == item.id }) {
             items[idx] = item
             forgetOldSearchText(item)
+            return
+        }
+        for n in undoStack.indices {
+            if let idx = undoStack[n].items.firstIndex(where: { $0.id == item.id }) { undoStack[n].items[idx] = item }
         }
     }
 

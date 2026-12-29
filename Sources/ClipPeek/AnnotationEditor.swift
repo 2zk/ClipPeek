@@ -602,7 +602,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
             // 入れ替える前の画像（撮ったままの画像と、前回書き出した画像）。クリップボードに残っていれば入れ替える
             var previous: Set<String> = []
             if let baseData { previous.insert(ClipItem.imageHash(baseData)) }
-            if let itemID, let item = model.history.item(id: itemID), item.kind == .image { previous.insert(item.contentHash) }
+            if let itemID, let item = model.history.itemOrHeld(id: itemID), item.kind == .image { previous.insert(item.contentHash) }
             if let lastOutput { previous.insert(ClipItem.imageHash(lastOutput.png)) }
             if let itemID {
                 // 撮った画像を初めて直すときは、今の画像（撮ったまま）を編集前の画像として残す

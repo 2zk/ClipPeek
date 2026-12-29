@@ -231,6 +231,20 @@ final class HistoryStoreTests: XCTestCase {
         XCTAssertEqual(store.undoDelete()?.map(\.id), [ids.last!])
     }
 
+    /// 消した後に内容を入れ替えた（塗りつぶした）項目は、⌘Z で入れ替えた後の内容が戻る
+    func testUpdateReachesItemsHeldForUndo() {
+        let store = HistoryStore()
+        guard case .added(let id) = store.add(ClipItem(kind: .image, contentHash: "i:before")) else { return XCTFail() }
+        store.delete([id])
+        XCTAssertNil(store.item(id: id))
+        guard var item = store.itemOrHeld(id: id) else { return XCTFail() }
+        item.contentHash = "i:after"
+        store.update(item)
+        XCTAssertEqual(store.items, [])
+        XCTAssertEqual(store.undoDelete()?.map(\.contentHash), ["i:after"])
+        XCTAssertEqual(store.itemOrHeld(id: id)?.contentHash, "i:after")
+    }
+
     /// 前の版で保存した、縮める前の画像の印がない項目も読める
     func testDecodesItemWithoutShrunkFrom() throws {
         var item = ClipItem(kind: .image, contentHash: "i:a")

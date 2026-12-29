@@ -824,7 +824,8 @@ final class AppModel {
     /// 初めて直したときは、今の画像（currentIsOriginal が false か、画像でない項目なら original）を編集前の画像として残す
     @discardableResult
     func replaceImage(itemID: UUID, png: Data, pixelSize: CGSize, original: Data?, document: Data, currentIsOriginal: Bool = true) -> Bool {
-        guard let store, var item = history.item(id: itemID) else { return false }
+        // 消した後の項目も、⌘Z で戻せる間は置き換える（塗りつぶす前の画像が戻ってこないように）
+        guard let store, var item = history.itemOrHeld(id: itemID) else { return false }
         let newBlob = UUID(), docBlob = UUID()
         do {
             try store.writeBlob(png, id: newBlob)
@@ -906,7 +907,8 @@ final class AppModel {
     /// 撮った画像を編集したとき、それを縮めてコピーしておいた画像も、編集後の画像から作り直す
     /// （塗りつぶす前の内容を、縮めたほうに残さないため。SPEC 9.2）。sources は、編集する前の画像のハッシュ
     func updateShrunkCopies(of sources: Set<String>, image: CGImage, png: Data, scale: CGFloat) {
-        let items = history.items.filter { $0.shrunkFrom.map(sources.contains) ?? false }
+        // 消した後、まだ ⌘Z で戻せるものも作り直す
+        let items = (history.items + history.itemsHeldForUndo).filter { $0.shrunkFrom.map(sources.contains) ?? false }
         let last = lastShrunkCopy.flatMap { sources.contains($0.source) ? $0 : nil }
         guard !items.isEmpty || last != nil else { return }
         guard let small = scale > 1 ? ImageCodec.resample(image, factor: 1 / scale) : image,
