@@ -120,9 +120,15 @@ final class PasteService {
         } else {
             let files = JoinedItems.asFiles(items.map(\.kind), plain: mode == .plain) ? ItemWriter.existingFiles(items) : []
             let joined = files.isEmpty ? joinedText(items) : ""
-            ClipboardMonitor.shared.writeOwn { pb in
+            let change = ClipboardMonitor.shared.writeOwn { pb in
                 pb.clearContents()
                 if files.isEmpty { pb.setString(joined, forType: .string) } else { ItemWriter.writeFiles(files, to: pb) }
+            }
+            // クリップボードに残すコピーなので、つないだものも普通のコピーと同じく記録する（SPEC 5.7）
+            if files.isEmpty {
+                model.recordOwnText(joined, changeCount: change)
+            } else {
+                FileWriter.record(files.map(\.effectivePath), changeCount: change)
             }
         }
         model.historyDidChange()

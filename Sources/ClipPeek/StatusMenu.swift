@@ -77,7 +77,7 @@ final class StatusMenu: NSObject {
         }
         if !forPanel {
             menu.addItem(ClosureMenuItem(title: L("パネルを開く", "Open Panel"), shortcut: .panel) { PanelController.shared.show() })
-            menu.addItem(ClosureMenuItem(title: L("エディタを開く", "Open Editor"), shortcut: .editor) { EditorController.shared.openCurrentDraft() })
+            menu.addItem(ClosureMenuItem(title: L("エディタを開く", "Open Editor"), shortcut: .editor) { EditorController.shared.toggle() })
         }
         let peek = ClosureMenuItem(title: L("フォルダ常時表示", "Always-Visible Folder"), shortcut: .folderPeek) { FolderPeekController.shared.toggle() }
         peek.state = FolderPeekController.shared.wanted ? .on : .off

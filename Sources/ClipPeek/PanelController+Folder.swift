@@ -67,7 +67,8 @@ extension PanelController {
         reload(selectFirst: false)
     }
 
-    func gridDoubleClicked() {
+    /// ダブルクリックの 1 回目で 1 つに絞った選択を、元に戻す（SPEC 6.4）
+    func restoreNarrowedSelection() {
         // 1 回目のクリックで 1 つに絞ったので、元の選択（選んだ順も）に戻してから開く。
         // 1 回目のクリックが届かないことがあるので、今のダブルクリックで絞ったときに限る（前の選択を開かないように）
         let narrowed = narrowedSelection
@@ -78,6 +79,10 @@ extension PanelController {
             selectionOrder = narrowed.previous
             table.selectRowIndexes(IndexSet(rows.indices.filter { ids.contains(rows[$0].id) }), byExtendingSelection: false)
         }
+    }
+
+    func gridDoubleClicked() {
+        restoreNarrowedSelection()
         // 画像タブのグリッドは、リストと同じくダブルクリックで貼る
         if insertMode || tab.registeredFolder == nil { activate(.normal) } else { openFiles() }
     }
@@ -193,10 +198,13 @@ extension PanelController {
         if !r.restored.isEmpty {
             // 戻したファイルのフォルダタブを開く
             let dir = r.restored[0].deletingLastPathComponent().path
-            if let f = model.settings.folders.first(where: { $0.isAt(dir) }),
-               tab != .folder(f.id), PanelTab.all.contains(.folder(f.id)) {
-                select(tab: .folder(f.id))
-            }
+            let visible = PanelTab.all
+            let folders = model.settings.folders.filter { visible.contains(.folder($0.id)) }
+            // 今のタブに出るなら移らない。サブフォルダの中身もまとめて出しているタブも探す
+            let shown = folders.first { tab == .folder($0.id) && $0.covers(directory: dir) }
+                ?? folders.first { $0.isAt(dir) } ?? folders.first { $0.covers(directory: dir) }
+            if let f = shown, tab != .folder(f.id) { select(tab: .folder(f.id)) }
+            awaitedFiles = (r.restored.map(\.path), Date().addingTimeInterval(5))
             selectionOrder = r.restored.map(\.path)
             reload(selectFirst: false)
         }

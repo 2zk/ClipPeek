@@ -116,6 +116,19 @@ public enum CaptureRules {
         return !(recordImages && prefersImage(types: types, string: string))
     }
 
+    /// 記録する文字。「プレーンテキスト」がオフでも「URL」がオンなら、URL だけのコピーは記録する（SPEC 5.1）。
+    /// url: 文字がなく、URL の型だけがあるコピーのときの URL
+    public static func recordedText(string: String?, url: String?, recordPlainText: Bool, recordURL: Bool) -> String? {
+        if trimmed(string).isEmpty, recordURL, let url, isURL(url) { return url }
+        if recordPlainText { return string }
+        return recordURL && isURL(string) ? string : nil
+    }
+
+    /// 書式も一緒にコピーされたか
+    public static func hasFormatting(types: Set<String>) -> Bool {
+        !types.isDisjoint(with: ["public.rtf", "com.apple.flat-rtfd", "public.html"])
+    }
+
     /// 文字も画像もない PDF だけのコピーか（プレビューなどで範囲をコピーしたもの）
     public static func isPDFOnly(types: Set<String>, string: String?) -> Bool {
         imageType(types) == nil && trimmed(string).isEmpty && types.contains(pdfType)

@@ -58,7 +58,9 @@ extension PanelController {
         case (kVK_Return, [.shift]), (kVK_ANSI_KeypadEnter, [.shift]):
             perform(insertMode ? .plain : model.settings.shiftReturn); return true
         case (kVK_Return, [.option]), (kVK_ANSI_KeypadEnter, [.option]):
-            perform(insertMode ? .plain : model.settings.optionReturn); return true
+            // エディタに入れるときは、順番に貼るを使えない（SPEC 4.6）
+            if !insertMode { perform(model.settings.optionReturn) }
+            return true
         case (kVK_Return, [.control]), (kVK_ANSI_KeypadEnter, [.control]): showContextMenuForSelection(); return true
         case (kVK_Escape, []):
             // 見せる用意をしている途中なら、それをやめる
@@ -115,8 +117,8 @@ extension PanelController {
         case (kVK_Delete, [.command]):
             // 検索欄に文字があるときは、macOS の入力欄と同じく検索欄の文字を消す（SPEC 5.9）
             guard searchEmpty else { return false }
-            deleteSelection(); return true
-        case (kVK_Delete, [.command, .shift]): deleteSelection(); return true
+            deleteFromKey(e); return true
+        case (kVK_Delete, [.command, .shift]): deleteFromKey(e); return true
         // フォルダタブでは、検索欄が空のとき ⌘A で一覧をすべて選び、Delete だけでもゴミ箱に入れられる（SPEC 6.4）
         case (kVK_ANSI_A, [.command]) where searchEmpty && showsFolderTab: selectAllRows(); return true
         case (kVK_Delete, []) where searchEmpty && showsFolderTab && !insertMode,
@@ -127,5 +129,11 @@ extension PanelController {
         default:
             return false
         }
+    }
+
+    /// 押しっぱなしで続けて届いた分では、実際のファイルをゴミ箱に入れない（SPEC 6.4）
+    private func deleteFromKey(_ e: NSEvent) {
+        if e.isARepeat, selectionIsFiles { return }
+        deleteSelection()
     }
 }

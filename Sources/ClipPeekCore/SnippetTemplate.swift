@@ -170,6 +170,9 @@ public enum SnippetTemplate {
         return b.sawToken
     }
 
+    /// 本文をそのまま貼るために「入力欄を使わない」が要るか。\{{ は、貼るときに \ が外れるので、それだけでも要る
+    public static func needsRaw(_ body: String) -> Bool { usesFields(body) || body.contains(#"\{{"#) }
+
     static func dedupe(_ list: [Bilingual]) -> [Bilingual] {
         var seen = Set<Bilingual>()
         return list.filter { seen.insert($0).inserted }

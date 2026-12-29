@@ -303,7 +303,8 @@ final class ScreenshotController {
         let appName = frontAppName
         closeOverlays()
         busy = false
-        if let data = try? JSONEncoder().encode(LastRegion(displayID: shot.displayID, screenFrame: shot.screen.frame, rect: selection)) {
+        // 「前回の範囲で撮り直す」の範囲。文字を読み取った範囲は、撮ったものではないので覚えない
+        if purpose == .capture, let data = try? JSONEncoder().encode(LastRegion(displayID: shot.displayID, screenFrame: shot.screen.frame, rect: selection)) {
             UserDefaults.standard.set(data, forKey: DefaultsKey.lastScreenshotRegion)
         }
         guard let cropped = shot.image.cropping(to: px) else { return }

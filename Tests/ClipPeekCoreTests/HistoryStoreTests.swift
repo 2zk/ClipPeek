@@ -245,6 +245,45 @@ final class HistoryStoreTests: XCTestCase {
         XCTAssertEqual(store.itemOrHeld(id: id)?.contentHash, "i:after")
     }
 
+    /// まとめて消した直後に内容を入れ替えた（塗りつぶした）項目は、「取り消す」で入れ替えた後の内容が戻る
+    func testClearForUndo() {
+        let store = HistoryStore()
+        guard case .added(let id) = store.add(ClipItem(kind: .image, contentHash: "i:before")) else { return XCTFail() }
+        let (batch, removed) = store.clearForUndo(since: .distantPast)
+        XCTAssertEqual(removed.map(\.id), [id])
+        XCTAssertNil(store.undoDelete(), "⌘Z では戻さない")
+        guard var item = store.itemOrHeld(id: id) else { return XCTFail() }
+        item.contentHash = "i:after"
+        store.update(item)
+        XCTAssertEqual(store.restoreCleared(batch), [])
+        XCTAssertEqual(store.items.map(\.contentHash), ["i:after"])
+        XCTAssertNil(store.restoreCleared(batch), "2 回は戻さない")
+        XCTAssertEqual(store.discardCleared(batch), [])
+
+        let second = store.clearForUndo(since: .distantPast)
+        XCTAssertEqual(store.discardCleared(second.batch).map(\.id), [id])
+        XCTAssertNil(store.restoreCleared(second.batch), "時間が過ぎたら戻さない")
+
+        store.add(ClipItem(kind: .text, text: "a", contentHash: "t:a"))
+        let third = store.clearForUndo(since: .distantPast)
+        XCTAssertEqual(store.clearForMaintenance().count, 1, "終了時・定期的な消去では、控えも捨てる")
+        XCTAssertNil(store.restoreCleared(third.batch))
+    }
+
+    /// 画像ファイルは画像とファイルの両方のタブに出るので、消したタブに戻す
+    func testTabToShowAfterUndo() {
+        let photo = ClipItem.files(paths: ["/a/写真.png"], sourceBundleID: nil, sourceAppName: nil)
+        func shown(_ from: HistoryTab?, hidden: Set<HistoryTab> = []) -> HistoryTab? {
+            HistoryTab.toShow(photo, deletedFrom: from) { !hidden.contains($0) }
+        }
+        XCTAssertEqual(shown(.file), .file)
+        XCTAssertEqual(shown(.image), .image)
+        XCTAssertEqual(shown(nil), .image)
+        XCTAssertEqual(shown(nil, hidden: [.image]), .file)
+        XCTAssertEqual(shown(.file, hidden: [.file]), .image)
+        XCTAssertEqual(shown(.file, hidden: [.image, .file]), .image)
+    }
+
     /// 前の版で保存した、縮める前の画像の印がない項目も読める
     func testDecodesItemWithoutShrunkFrom() throws {
         var item = ClipItem(kind: .image, contentHash: "i:a")

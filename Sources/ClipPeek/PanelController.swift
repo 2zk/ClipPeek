@@ -58,6 +58,10 @@ final class PanelController: NSObject {
     var selectionOrder: [String] = []
     /// サムネイルのクリックで選択を 1 つに絞ったときの、絞った先の行、絞る前の selectionOrder、時刻
     var narrowedSelection: (id: String, previous: [String], at: TimeInterval)?
+    /// 履歴の項目を、どのタブで消したか（⌘Z で戻したときに、そのタブを見せるため）
+    var deletedFrom: [UUID: HistoryTab] = [:]
+    /// ゴミ箱から戻したファイル。フォルダは裏で読むので、一覧に出てきたときに選ぶ
+    var awaitedFiles: (paths: [String], until: Date)?
     /// フォルダタブで一覧を出せないときの説明（読めない・見つからない）
     var folderMessage: String?
     var target: NSRunningApplication?
@@ -646,7 +650,11 @@ final class PanelController: NSObject {
         updateModeLabel()
         updateGridVisibility()
         if gridActive { grid.reloadData() }
-        if selectFirst || previous.isEmpty {
+        let awaited = (awaitedFiles.map { $0.until > Date() ? $0.paths : [] } ?? []).compactMap { rowIndex[$0] }
+        if !awaited.isEmpty {
+            awaitedFiles = nil
+            selectRows(awaited)
+        } else if selectFirst || previous.isEmpty {
             selectRows([firstSelectableRow()].compactMap { $0 })
         } else {
             let idx = previous.compactMap { rowIndex[$0] }
@@ -683,6 +691,7 @@ final class PanelController: NSObject {
 
     func select(tab t: PanelTab) {
         if t != tab { closeQuickLook() }
+        awaitedFiles = nil
         searchAll = false
         // ほかのタブに切り替えたら、スニペットのフォルダでの絞り込みはやめる
         if t != .snippets { snippetFolderFilter = nil }

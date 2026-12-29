@@ -74,7 +74,8 @@ public enum RichText {
                 let maxSize = maxFontSize(para)
                 if baseSize > 0 {
                     let ratio = maxSize / baseSize
-                    if ratio >= 1.5 { prefix = "# " }
+                    // HTML の標準の見出しは、本文の 2 倍・1.5 倍・1.17 倍
+                    if ratio >= 1.75 { prefix = "# " }
                     else if ratio >= 1.25 { prefix = "## " }
                     else if ratio >= 1.1 { prefix = "### " }
                 }

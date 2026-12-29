@@ -3,16 +3,32 @@ import AppKit
 // MARK: - 知らせ（HUD）
 
 /// 画面の上部に短く出す知らせ。必要なら「取り消す」などのボタンを 1 つ付ける。
+/// ボタンの付いた知らせは、ほかの知らせが出ても残し、新しいほうをその下に出す（押す前に消えないように）
 final class HUD {
     static let shared = HUD()
-    private var panel: NSPanel?
-    private var hideWork: DispatchWorkItem?
-    private var action: (() -> Void)?
+
+    private final class Slot {
+        var panel: NSPanel?
+        var hideWork: DispatchWorkItem?
+        var action: (() -> Void)?
+
+        func hide() {
+            hideWork?.cancel()
+            panel?.orderOut(nil)
+            panel = nil
+            action = nil
+        }
+    }
+
+    private let plain = Slot()
+    /// ボタンの付いた知らせ
+    private let actionable = Slot()
 
     func show(_ message: String, actionTitle: String? = nil, duration: TimeInterval = 2.5, action: (() -> Void)? = nil) {
-        hideWork?.cancel()
-        panel?.orderOut(nil)
-        self.action = action
+        plain.hide()
+        let slot = action == nil ? plain : actionable
+        slot.hide()
+        slot.action = action
 
         let label = NSTextField(wrappingLabelWithString: message)
         label.font = .systemFont(ofSize: 13)
@@ -48,28 +64,27 @@ final class HUD {
         p.hasShadow = true
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         p.contentView = effect
-        if let vf = NSScreen.underMouse?.visibleFrame {
+        if slot === plain, let above = actionable.panel?.frame {
+            p.setFrameOrigin(NSPoint(x: above.midX - size.width / 2, y: above.minY - size.height - 8))
+        } else if let vf = NSScreen.underMouse?.visibleFrame {
             p.setFrameOrigin(NSPoint(x: vf.midX - size.width / 2, y: vf.maxY - size.height - 24))
         }
         p.setAccessibilityLabel(message)
         p.orderFrontRegardless()
-        panel = p
+        slot.panel = p
         NSAccessibility.post(element: p, notification: .announcementRequested, userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.high.rawValue])
 
-        let work = DispatchWorkItem { [weak self] in self?.hide() }
-        hideWork = work
+        let work = DispatchWorkItem { slot.hide() }
+        slot.hideWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
     }
 
-    func hide() {
-        panel?.orderOut(nil)
-        panel = nil
-        action = nil
-    }
+    /// ボタンの付いた知らせを消す（もう取り消せなくなったときなど）
+    func hideAction() { actionable.hide() }
 
     @objc private func runAction() {
-        let a = action
-        hide()
+        let a = actionable.action
+        actionable.hide()
         a?()
     }
 }

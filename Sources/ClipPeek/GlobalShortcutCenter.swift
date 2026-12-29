@@ -89,7 +89,7 @@ final class GlobalShortcutCenter {
             }
         case .historyText: PanelController.shared.show(tab: .history(.text), insertMode: insert)
         case .snippets: PanelController.shared.show(tab: .snippets, insertMode: insert)
-        case .editor: EditorController.shared.toggleFromShortcut()
+        case .editor: EditorController.shared.toggle()
         case .plainPaste: PasteService.shared.pastePlainFromClipboard()
         case .folderTab:
             let folders = model.settings.folders

@@ -12,8 +12,9 @@ extension PanelController {
         if selectedSnippetFolder != nil {
             footer.hints = [
                 KeyHint("→ Return", L("開く", "Open")),
-                KeyHint("Esc", L("閉じる", "Close")),
-            ]
+                // 固定中の Esc では閉じない
+                fixed ? nil : KeyHint("Esc", L("閉じる", "Close")),
+            ].compactMap { $0 }
             return
         }
         // ← は、検索欄に文字があるときは検索欄のカーソルを動かす
@@ -24,7 +25,7 @@ extension PanelController {
                 KeyHint("Return", L("エディタに入れる", "Insert into Editor")),
                 back,
                 KeyHint("⇧Return", L("プレーンテキストで入れる", "Insert as Plain Text")),
-                KeyHint("Esc", L("閉じる", "Close")),
+                fixed ? nil : KeyHint("Esc", L("閉じる", "Close")),
             ].compactMap { $0 }
             return
         }

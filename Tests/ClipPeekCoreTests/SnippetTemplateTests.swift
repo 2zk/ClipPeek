@@ -150,6 +150,13 @@ final class SnippetTemplateTests: XCTestCase {
         XCTAssertFalse(SnippetTemplate.usesFields("{{date=1}}"))
     }
 
+    /// 履歴から登録するとき、\\{{ だけを含む本文も、そのまま貼る設定にする
+    func testNeedsRaw() {
+        XCTAssertTrue(SnippetTemplate.needsRaw(#"\{{a}}"#))
+        XCTAssertTrue(SnippetTemplate.needsRaw("{{a}}"))
+        XCTAssertFalse(SnippetTemplate.needsRaw("ふつうの文"))
+    }
+
     // MARK: 問題
 
     func testReservedNamesAreReported() {

@@ -90,7 +90,11 @@ enum ScreenshotOutput {
         if s.copyToClipboard {
             changeCount = ClipboardMonitor.shared.writeOwnImage(png)
         }
-        guard s.addToHistory, png.count <= model.settings.maxImageBytes else { return stored }
+        guard s.addToHistory else { return stored }
+        guard png.count <= model.settings.maxImageBytes else {
+            model.noteSkipped(.tooLarge)
+            return stored
+        }
         // 同じ画像がすでに履歴（ピン留めを含む）にあったときは、それをサムネイルの「削除」で消さない
         let hash = ClipItem.imageHash(png)
         let existed = model.history.items.contains { $0.contentHash == hash }

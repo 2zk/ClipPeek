@@ -490,20 +490,25 @@ enum FileWriter {
 
     /// ファイルの ⌘C: クリップボードに残し、ファイルタブにも記録する（SPEC 5.7）
     static func copyAndRecord(_ urls: [URL]) {
-        let model = AppModel.shared
         let change = ClipboardMonitor.shared.writeOwn { pb in
             pb.clearContents()
             write(urls, to: pb)
         }
+        record(urls.map(\.path), changeCount: change)
+        HUD.shared.show(urls.count == 1 ? L("ファイルをコピーしました", "Copied the file") : L("\(urls.count) 個のファイルをコピーしました", "Copied \(urls.count) files"), duration: 1.2)
+    }
+
+    /// ClipPeek がクリップボードに残したファイルを、ファイルの履歴に入れる
+    static func record(_ paths: [String], changeCount change: Int) {
+        let model = AppModel.shared
         if model.settings.recordFiles,
-           let id = model.add(.files(paths: urls.map(\.path), sourceBundleID: Bundle.main.bundleIdentifier, sourceAppName: ClipItem.ownSourceName),
+           let id = model.add(.files(paths: paths, sourceBundleID: Bundle.main.bundleIdentifier, sourceAppName: ClipItem.ownSourceName),
                               imageData: nil, changeCount: change) {
             // Finder でコピーしたときと同じく、移動を追うための情報と、画像ファイルの中身を残す（SPEC 5.10）。
             // フォルダタブに出ているファイルなので、読む許可はもう得ている
             FileTracker.shared.remember(id)
             if let saved = model.history.item(id: id) { model.ensureFileImageSaved(saved) }
         }
-        HUD.shared.show(urls.count == 1 ? L("ファイルをコピーしました", "Copied the file") : L("\(urls.count) 個のファイルをコピーしました", "Copied \(urls.count) files"), duration: 1.2)
     }
 }
 

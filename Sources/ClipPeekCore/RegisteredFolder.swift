@@ -38,6 +38,17 @@ public struct RegisteredFolder: Codable, Equatable, Identifiable, Sendable {
     /// このフォルダの場所か（書き方の違いは同じとみなす）
     public func isAt(_ path: String) -> Bool { Self.normalizedPath(self.path) == Self.normalizedPath(path) }
 
+    /// この場所にあるファイルが、このフォルダのタブに出るか（サブフォルダの中身もまとめて出すときは、その中も含む）
+    public func covers(directory: String) -> Bool {
+        if isAt(directory) { return true }
+        guard includeSubfolders else { return false }
+        let root = Self.normalizedPath(path), dir = Self.normalizedPath(directory)
+        let prefix = root.hasSuffix("/") ? root : root + "/"
+        guard dir.hasPrefix(prefix) else { return false }
+        let parts = dir.dropFirst(prefix.count).split(separator: "/")
+        return parts.count <= Self.subfolderDepth && !parts.contains { $0.hasPrefix(".") }
+    }
+
     public init(id: UUID = UUID(), name: String, path: String, showDocuments: Bool = false, sort: Sort = .added, viewMode: ViewMode = .grid,
                 includeSubfolders: Bool = false) {
         self.id = id

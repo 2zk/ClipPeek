@@ -224,21 +224,31 @@ final class SnippetFillForm: NSObject, NSWindowDelegate {
         case kVK_Return, kVK_ANSI_KeypadEnter:
             if mods == .command { done(); return true }
             // 1 行の欄（入力中は欄の編集部品が手前にいる）では、次の欄へ
-            if mods.isEmpty, responder?.isFieldEditor == true { w.selectNextKeyView(nil); return true }
+            if mods.isEmpty, responder?.isFieldEditor == true { moveFocus(1); return true }
             return false
         case kVK_Tab:
             // 複数行の欄でも、Tab は次の欄へ（タブ文字は入れない）
-            if responder != nil, responder?.isFieldEditor == false {
-                mods == .shift ? w.selectPreviousKeyView(nil) : w.selectNextKeyView(nil)
-                return true
-            }
-            return false
+            guard mods.isEmpty || mods == .shift else { return false }
+            moveFocus(mods == .shift ? -1 : 1)
+            return true
         case kVK_Escape:
             cancel()
             return true
         default:
             return false
         }
+    }
+
+    /// 次か前の欄へ移る。macOS の標準の Tab は、「キーボードナビゲーション」がオフ（既定）だと
+    /// 選択肢とチェックボックスを飛ばすので、欄の順に自分で移す
+    private func moveFocus(_ step: Int) {
+        guard let w = window else { return }
+        let views = controls.map { ($0 as? NSScrollView)?.documentView ?? $0 }
+        guard !views.isEmpty else { return }
+        // 1 行の欄に入力している間は、欄の代わりに編集部品がキーを受けている
+        let current = (w.firstResponder as? NSTextView).flatMap { $0.isFieldEditor ? $0.delegate as? NSView : $0 } ?? w.firstResponder as? NSView
+        let index = views.firstIndex { $0 === current } ?? (step > 0 ? -1 : 0)
+        w.makeFirstResponder(views[(index + step + views.count) % views.count])
     }
 
     @objc private func done() {

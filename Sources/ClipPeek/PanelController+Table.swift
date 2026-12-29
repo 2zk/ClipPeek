@@ -24,6 +24,12 @@ extension PanelController: NSTableViewDataSource, NSTableViewDelegate {
     func tableViewSelectionDidChange(_ notification: Notification) {
         let selectedIDs = table.selectedRowIndexes.filter { rows.indices.contains($0) }.map { rows[$0].id }
         let selectedSet = Set(selectedIDs)
+        // 複数を選んだ中の 1 つをクリックして絞ったとき。続けて 2 回目のクリックが来たら、選んでいた全部を開く（SPEC 6.4）
+        if !gridActive, selectionIsFiles, let event = NSApp.currentEvent, [.leftMouseDown, .leftMouseUp].contains(event.type),
+           event.modifierFlags.isDisjoint(with: [.command, .shift]) {
+            narrowedSelection = selectedIDs.count == 1 && selectionOrder.count > 1 && selectionOrder.contains(selectedIDs[0])
+                ? (selectedIDs[0], selectionOrder, ProcessInfo.processInfo.systemUptime) : nil
+        }
         selectionOrder.removeAll { !selectedSet.contains($0) }
         var known = Set(selectionOrder)
         for id in selectedIDs where !known.contains(id) {
@@ -137,6 +143,8 @@ extension PanelController: NSWindowDelegate {
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        // 日本語の変換中の ⌘W は、パネルの操作にしない（SPEC 12.2）。閉じるボタンのクリックはそのまま効く
+        if NSApp.currentEvent?.type == .keyDown, window.isComposingText { return false }
         if fixed { toggleFixed() }
         close()
         return false

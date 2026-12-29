@@ -116,7 +116,8 @@ final class GridCell: NSCollectionViewItem {
         shownPath = f.url.path
         let path = f.url.path
         let placeholder = NSWorkspace.shared.icon(forFile: path)
-        thumb.image = FolderService.shared.thumbnail(f.url, size: thumbnailSide ?? side, modified: f.modified) { [weak self] img in
+        // 文書は、中身の縮小版ではなくファイルのアイコンで見せる（SPEC 6.2）
+        thumb.image = !f.hasThumbnail ? placeholder : FolderService.shared.thumbnail(f.url, size: thumbnailSide ?? side, modified: f.modified) { [weak self] img in
             // 読み込みの間に別のファイルの表示に使い回されていたら、絵を置かない
             guard let self, self.shownPath == path else { return }
             self.thumb.image = img

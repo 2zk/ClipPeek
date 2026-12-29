@@ -7,7 +7,7 @@ extension PanelController {
     @objc func doubleClicked() {
         guard table.clickedRow >= 0 else { return }
         // フォルダタブのファイルは、既定のアプリか、設定によっては注釈エディタで開く（SPEC 6.4）
-        if selectionIsFiles, !insertMode { openFiles(); return }
+        if selectionIsFiles, !insertMode { restoreNarrowedSelection(); openFiles(); return }
         activate(.normal)
     }
 
@@ -310,7 +310,10 @@ extension PanelController {
             return
         }
         var message = restored.count == 1 ? L("削除した項目を戻しました", "Restored the deleted item") : L("削除した \(restored.count) 件を戻しました", "Restored \(restored.count) deleted items")
-        if let t = HistoryTab.allCases.first(where: { $0.contains(first) }).map(PanelTab.history), t != tab {
+        let visible = PanelTab.all
+        let shown = HistoryTab.toShow(first, deletedFrom: deletedFrom[first.id]) { visible.contains(.history($0)) }
+        restored.forEach { deletedFrom[$0.id] = nil }
+        if let t = shown.map(PanelTab.history), t != tab {
             if PanelTab.all.contains(t) {
                 select(tab: t)
             } else {
@@ -346,6 +349,7 @@ extension PanelController {
         let ids = selectedItems.map(\.id)
         guard !ids.isEmpty else { return }
         let firstIndex = table.selectedRowIndexes.first ?? 0
+        if !searchAll, case .history(let t) = tab { ids.forEach { deletedFrom[$0] = t } }
         model.delete(ids)
         reloadKeepingPosition(near: firstIndex)
     }
@@ -364,7 +368,9 @@ extension PanelController {
             if f.isImage { openAnnotationEditor(file: f.url) }
             return
         }
-        let items = selectedItems.filter { $0.kind == .text }
+        // テキストと一緒に選んだファイルは、まとめて貼るときと同じくパスを入れる。画像は入れられない
+        let hasText = selectedItems.contains { $0.kind == .text }
+        let items = hasText ? selectedItems.filter { $0.kind != .image } : []
         if items.isEmpty {
             if let image = selectedItems.first(where: { $0.kind == .image || $0.isAllImageFiles }) {
                 openAnnotationEditor(item: image)
@@ -376,9 +382,12 @@ extension PanelController {
             return
         }
         var notice: String?
+        if items.count < selectedItems.count { notice = L("画像は除きました", "Images were left out") }
         var texts: [String] = []
         for i in items {
-            if i.hasRichText, let attr = model.attributedText(for: i) {
+            if i.kind == .file {
+                texts.append(ItemWriter.pathText(i))
+            } else if i.hasRichText, let attr = model.attributedText(for: i) {
                 let r = RichText.markdown(from: attr)
                 texts.append(r.text)
                 if r.lostFormatting { notice = L("Markdown にできない書式（文字の色や大きさなど）を外しました", "Removed formatting that Markdown can’t express (such as text color and size)") }

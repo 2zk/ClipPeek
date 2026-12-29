@@ -67,4 +67,16 @@ final class FolderTests: XCTestCase {
         XCTAssertTrue(s.registerFolder(path: "/tmp/素材2", name: "素材2").added)
         XCTAssertEqual(s.folders.map(\.name), ["素材", "素材2"])
     }
+
+    /// サブフォルダの中身もまとめて出すタブは、その深さまでの場所を含む
+    func testCoversDirectory() {
+        var f = RegisteredFolder(name: "素材", path: "/tmp/素材")
+        XCTAssertTrue(f.covers(directory: "/tmp/素材/"))
+        XCTAssertFalse(f.covers(directory: "/tmp/素材/a"))
+        f.includeSubfolders = true
+        XCTAssertTrue(f.covers(directory: "/tmp/素材/a/b"))
+        XCTAssertFalse(f.covers(directory: "/tmp/素材/a/b/c"), "2 階層まで")
+        XCTAssertFalse(f.covers(directory: "/tmp/素材2/a"))
+        XCTAssertFalse(f.covers(directory: "/tmp"))
+    }
 }

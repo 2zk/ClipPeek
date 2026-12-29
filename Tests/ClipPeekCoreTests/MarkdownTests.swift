@@ -120,4 +120,12 @@ final class MarkdownTests: XCTestCase {
         XCTAssertFalse(Markdown.isFenceLine("``"))
         XCTAssertFalse(Markdown.isFenceLine(""))
     }
+
+    /// Web の標準の見出し（本文の 2 倍・1.5 倍・1.17 倍）を、同じ段の見出しにする
+    func testHeadingLevelsFromHTML() throws {
+        let html = "<h1>one</h1><h2>two</h2><h3>three</h3><p>body text is the most common size here</p>"
+        let attr = try XCTUnwrap(RichText.attributed(rtf: nil, html: html))
+        let lines = RichText.markdown(from: attr).text.split(separator: "\n").map(String.init)
+        XCTAssertEqual(lines.prefix(3), ["# one", "## two", "### three"])
+    }
 }

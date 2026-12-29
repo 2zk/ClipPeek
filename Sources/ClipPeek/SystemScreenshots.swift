@@ -94,12 +94,13 @@ final class SystemScreenshotWatcher {
         guard model.settings.recordImages, !model.pause.isActive else { return }
         let limit = model.settings.maxImageBytes
         DispatchQueue.global(qos: .utility).async {
-            guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
-                  let size = attrs[.size] as? Int, size <= limit,
-                  let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+            let tooLarge = { DispatchQueue.main.async { AppModel.shared.noteSkipped(.tooLarge) } }
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: path), let size = attrs[.size] as? Int else { return }
+            guard size <= limit else { return tooLarge() }
+            guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
                   let (png, width, height) = ImageCodec.png(data) else { return }
             DispatchQueue.main.async {
-                guard png.count <= limit else { return }
+                guard png.count <= limit else { return model.noteSkipped(.tooLarge) }
                 var item = ClipItem.image(png: png, width: width, height: height,
                                           sourceBundleID: "com.apple.screencaptureui", sourceAppName: ClipItem.screenshotSourceName)
                 item.name = (path as NSString).lastPathComponent

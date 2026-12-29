@@ -336,7 +336,7 @@ extension PanelController {
             if item.hasRichText, let attr = model.attributedText(for: item), attr.string == text {
                 snippet.rtf = attr.rtfData
             }
-            snippet.raw = SnippetTemplate.usesFields(text)
+            snippet.raw = SnippetTemplate.needsRaw(text)
         case .image:
             guard let data = model.imageData(for: item), let rep = NSBitmapImageRep(data: data),
                   let png = rep.representation(using: .png, properties: [:]) else { return }

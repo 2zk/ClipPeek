@@ -93,6 +93,26 @@ final class CaptureRulesTests: XCTestCase {
         XCTAssertTrue(skip([png, text], "https://example.com/a.png", recordImages: false))
     }
 
+    /// 「プレーンテキスト」がオフでも、「URL」がオンなら URL だけのコピーは記録する
+    func testRecordedText() {
+        func text(_ s: String?, url: String? = nil, plain: Bool, recordURL: Bool) -> String? {
+            CaptureRules.recordedText(string: s, url: url, recordPlainText: plain, recordURL: recordURL)
+        }
+        XCTAssertEqual(text("https://example.com", plain: false, recordURL: true), "https://example.com")
+        XCTAssertNil(text("ふつうの文", plain: false, recordURL: true))
+        XCTAssertNil(text("https://example.com", plain: false, recordURL: false))
+        XCTAssertEqual(text("ふつうの文", plain: true, recordURL: false), "ふつうの文")
+        // 文字がなく、URL の型だけのコピー
+        XCTAssertEqual(text(nil, url: "https://example.com", plain: true, recordURL: true), "https://example.com")
+        XCTAssertNil(text(nil, url: "https://example.com", plain: true, recordURL: false))
+        XCTAssertEqual(text("題", url: "https://example.com", plain: true, recordURL: true), "題")
+    }
+
+    func testHasFormatting() {
+        XCTAssertTrue(CaptureRules.hasFormatting(types: ["public.html", text]))
+        XCTAssertFalse(CaptureRules.hasFormatting(types: [text]))
+    }
+
     /// ファイルを記録しない設定では、ファイル名の文字も記録しない
     func testSkippedFile() {
         let file = CaptureRules.fileURLType

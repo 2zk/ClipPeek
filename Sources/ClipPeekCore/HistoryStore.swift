@@ -22,6 +22,8 @@ public final class HistoryStore {
     private var undoStack: [(date: Date, items: [ClipItem])] = []
     /// 控えの上限を超えて押し出され、もう戻せない項目。中身の画像を消すために、expiredUndoItems で渡すまで持つ
     private var pushedOut: [ClipItem] = []
+    /// まとめて消し、「取り消す」を出している間だけ戻せる項目（SPEC 5.4）。⌘Z では戻さない
+    private var cleared: [UUID: [ClipItem]] = [:]
     public static let undoLimit = 10
     public static let undoWindow: TimeInterval = 10 * 60
 
@@ -71,13 +73,16 @@ public final class HistoryStore {
         items.first { $0.id == id }
     }
 
-    /// 消した後、まだ ⌘Z で戻せる項目も含めて探す
+    /// 消した後、まだ戻せる項目（⌘Z と、まとめて消した直後の「取り消す」）
+    public var restorableItems: [ClipItem] { itemsHeldForUndo + cleared.values.flatMap { $0 } }
+
+    /// 消した後、まだ戻せる項目も含めて探す
     public func itemOrHeld(id: UUID) -> ClipItem? {
-        item(id: id) ?? itemsHeldForUndo.first { $0.id == id }
+        item(id: id) ?? restorableItems.first { $0.id == id }
     }
 
     /// 項目の内容を入れ替える。消した後の項目は、取り消しの控えの中で入れ替える
-    /// （塗りつぶす前の画像が、⌘Z で戻ってこないように）
+    /// （塗りつぶす前の画像が、⌘Z や「取り消す」で戻ってこないように）
     public func update(_ item: ClipItem) {
         if let idx = items.firstIndex(where: { $0.id == item.id }) {
             items[idx] = item
@@ -86,6 +91,9 @@ public final class HistoryStore {
         }
         for n in undoStack.indices {
             if let idx = undoStack[n].items.firstIndex(where: { $0.id == item.id }) { undoStack[n].items[idx] = item }
+        }
+        for key in cleared.keys {
+            if let idx = cleared[key]?.firstIndex(where: { $0.id == item.id }) { cleared[key]?[idx] = item }
         }
     }
 
@@ -276,9 +284,10 @@ public final class HistoryStore {
     /// 取り消しの控えを捨てて、その項目を返す（「すべて消す」の後に ⌘Z で戻らないように。画像も消すため）
     @discardableResult
     public func discardUndo() -> [ClipItem] {
-        let held = pushedOut + itemsHeldForUndo
+        let held = pushedOut + restorableItems
         pushedOut = []
         undoStack.removeAll()
+        cleared.removeAll()
         return held
     }
 
@@ -290,6 +299,22 @@ public final class HistoryStore {
         let ids = Set(removed.map(\.id))
         items.removeAll { ids.contains($0.id) }
         return removed
+    }
+
+    /// 直近の履歴を消し、「取り消す」で戻せるように控えておく。戻すか、discardCleared で捨てるまで持つ
+    public func clearForUndo(since: Date) -> (batch: UUID, removed: [ClipItem]) {
+        let batch = UUID(), removed = clear(since: since)
+        cleared[batch] = removed
+        return (batch, removed)
+    }
+
+    /// 「取り消す」で戻す。重複のために外した項目（呼び出し側で中身の画像を消す）を返す。もう戻せなければ nil
+    public func restoreCleared(_ batch: UUID) -> [ClipItem]? { cleared.removeValue(forKey: batch).map(restore) }
+
+    /// 「取り消す」の時間が過ぎた。もう使わない項目（呼び出し側で中身の画像を消す）を返す
+    public func discardCleared(_ batch: UUID) -> [ClipItem] {
+        let inUse = idsInUse
+        return (cleared.removeValue(forKey: batch) ?? []).filter { !inUse.contains($0.id) }
     }
 
     /// 終了時・定期的な消去（SPEC 5.4）。ピン留めだけを残し、⌘Z で戻せないよう取り消しの控えも捨てる。

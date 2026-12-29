@@ -182,13 +182,20 @@ final class AppModel {
         let book = read(DraftBook.self, StoreFile.drafts, L("エディタの下書き", "editor drafts"), from: store, salvage: DraftBook.salvage)
         if let d = book.value { drafts = d }
         if book.needsSave { saveDrafts() }
-        drafts.expire(limit: settings.draftPastedLimit, lifetime: TimeInterval(settings.draftPastedDays) * 86400)
+        expireDrafts()
         prune()
         // 開けない項目があるときは、その項目が使う画像を消さないよう、片付けを次の起動に回す
         if loaded.blocked == nil, loaded.unopened == 0 {
             store.removeOrphanBlobs(keeping: Set(history.items.flatMap(\.blobIDs)), setAside: loaded.setAside > 0)
         }
         prepareSearch()
+    }
+
+    /// 「貼った後」の控えのうち、期限を過ぎたものを消す
+    func expireDrafts() {
+        let before = drafts.pasted.count
+        drafts.expire(limit: settings.draftPastedLimit, lifetime: TimeInterval(settings.draftPastedDays) * 86400)
+        if drafts.pasted.count != before { saveDrafts(removed: true) }
     }
 
     /// 検索の用意を裏で済ませておく（長い項目が多いと、初めて検索したときにパネルが止まるため）。
@@ -624,7 +631,7 @@ final class AppModel {
         guard temporaryMode, let normal = savedHistory else { return }
         ClipboardMonitor.shared.watch.settle()
         settlePendingCaptures()
-        (history.items + history.itemsHeldForUndo).forEach(discardContent)
+        (history.items + history.discardUndo()).forEach(discardContent)
         TemporaryFiles.removeAll()
         history = normal
         drafts = savedDrafts ?? drafts
@@ -657,6 +664,15 @@ final class AppModel {
         if let old = item.richBlobID { deleteBlobAfterSave(old) }
         item.richBlobID = blob
         history.update(item)
+    }
+
+    /// 書式なしでコピーし直したときに、前の書式を外す（新しくコピーした内容に合わせる。SPEC 5.4）
+    func removeRich(_ id: UUID) {
+        guard var item = history.item(id: id), !item.pinned, let old = item.richBlobID else { return }
+        item.richBlobID = nil
+        history.update(item)
+        deleteBlobAfterSave(old)
+        historyDidChange()
     }
 
     /// 書式付きの見た目（なければ nil）
@@ -695,13 +711,17 @@ final class AppModel {
         let pendingOnClipboard = pendingCaptures.isCurrent(changeCount: NSPasteboard.general.changeCount)
         pendingCaptures.cancelAll()
         let since = range.since()
-        let removed = history.clear(since: since)
+        // 「すべて」のほかは、10 秒間だけ取り消せるように控えておく
+        let undoable = since.map { history.clearForUndo(since: $0) }
+        let removed = undoable?.removed ?? history.clear(since: nil)
         // 今のクリップボードの内容が消す範囲に入っていれば、クリップボードも空にする
         if pendingOnClipboard || clipboardMatches(removed) {
             ClipboardMonitor.shared.writeOwn { $0.clearContents() }
         }
         historyDidChange()
-        if since == nil {
+        guard let batch = undoable?.batch else {
+            // 前に消した分の「取り消す」が出ていれば、もう戻せないので片付ける
+            HUD.shared.hideAction()
             let unreadable = includingUnreadable ? Result { try removeUnreadable() } : nil
             removed.forEach(discardContent)
             TemporaryFiles.removeAll()
@@ -721,15 +741,16 @@ final class AppModel {
         // 消したときの履歴に戻す（その間に一時履歴モードを切り替えても、別の履歴に入れないように）
         let from = history
         HUD.shared.show(L("\(removed.count) 件の履歴を消しました", "Deleted \(removed.count) \(removed.count == 1 ? "item" : "items") from history"), actionTitle: L("取り消す", "Undo"), duration: 10) { [weak self] in
-            guard let self, self.history === from else { return }
-            from.restore(removed).forEach(self.discardContent)
+            guard let self, self.history === from, let dropped = from.restoreCleared(batch) else {
+                HUD.shared.show(L("戻せる項目はありません", "Nothing to restore"), duration: 1.5)
+                return
+            }
+            dropped.forEach(self.discardContent)
             self.historyDidChange()
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 10.5) { [weak self] in
             guard let self else { return }
-            // 取り消した後にまた消した項目は、⌘Z で戻せるよう控えにある。その画像は残す
-            let inUse = from.idsInUse
-            removed.filter { !inUse.contains($0.id) }.forEach(self.discardContent)
+            from.discardCleared(batch).forEach(self.discardContent)
         }
     }
 
@@ -824,7 +845,7 @@ final class AppModel {
     /// 初めて直したときは、今の画像（currentIsOriginal が false か、画像でない項目なら original）を編集前の画像として残す
     @discardableResult
     func replaceImage(itemID: UUID, png: Data, pixelSize: CGSize, original: Data?, document: Data, currentIsOriginal: Bool = true) -> Bool {
-        // 消した後の項目も、⌘Z で戻せる間は置き換える（塗りつぶす前の画像が戻ってこないように）
+        // 消した後の項目も、⌘Z や「取り消す」で戻せる間は置き換える（塗りつぶす前の画像が戻ってこないように）
         guard let store, var item = history.itemOrHeld(id: itemID) else { return false }
         let newBlob = UUID(), docBlob = UUID()
         do {
@@ -907,8 +928,8 @@ final class AppModel {
     /// 撮った画像を編集したとき、それを縮めてコピーしておいた画像も、編集後の画像から作り直す
     /// （塗りつぶす前の内容を、縮めたほうに残さないため。SPEC 9.2）。sources は、編集する前の画像のハッシュ
     func updateShrunkCopies(of sources: Set<String>, image: CGImage, png: Data, scale: CGFloat) {
-        // 消した後、まだ ⌘Z で戻せるものも作り直す
-        let items = (history.items + history.itemsHeldForUndo).filter { $0.shrunkFrom.map(sources.contains) ?? false }
+        // 消した後、まだ戻せるものも作り直す
+        let items = (history.items + history.restorableItems).filter { $0.shrunkFrom.map(sources.contains) ?? false }
         let last = lastShrunkCopy.flatMap { sources.contains($0.source) ? $0 : nil }
         guard !items.isEmpty || last != nil else { return }
         guard let small = scale > 1 ? ImageCodec.resample(image, factor: 1 / scale) : image,

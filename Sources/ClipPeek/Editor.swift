@@ -201,8 +201,8 @@ final class EditorController: NSObject {
 
     // MARK: - 開く・閉じる
 
-    /// エディタを開くショートカット。手前にあるときは閉じる（下書きは残る）。
-    func toggleFromShortcut() {
+    /// エディタを開くショートカットとメニュー。手前にあるときは閉じる（下書きは残る）。
+    func toggle() {
         if window.isKeyWindow {
             close()
             return
@@ -300,13 +300,17 @@ final class EditorController: NSObject {
         FocusTracker.shared.clearEditorFocus()
         syncDraftFromView()
         model.saveDrafts()
-        if window.isVisible {
-            let f = NSStringFromRect(window.frame)
-            model.updateSettings { $0.editorFrame = f }
-        }
+        saveFrame()
         window.orderOut(nil)
         restoreButton.isHidden = true
         noticeLabel.stringValue = ""
+    }
+
+    /// 位置と大きさを覚える（次に開くときに使う。SPEC 4.6）
+    private func saveFrame() {
+        guard window.isVisible else { return }
+        let f = NSStringFromRect(window.frame)
+        model.updateSettings { $0.editorFrame = f }
     }
 
     private func position() {
@@ -355,6 +359,7 @@ final class EditorController: NSObject {
     func syncDraftForTermination() {
         saveWork?.cancel()
         syncDraftFromView()
+        saveFrame()
     }
 
     /// 一度も開いていないエディタの空の本文で、保存してある下書きを消さない
@@ -576,6 +581,7 @@ final class EditorController: NSObject {
     }
 
     private func rebuildArchiveMenu(_ menu: NSMenu) {
+        model.expireDrafts()
         menu.removeAllItems()
         menu.addItem(withTitle: L("控え", "Saved Drafts"), action: nil, keyEquivalent: "")
         func section(_ title: String, _ drafts: [Draft]) {
@@ -712,6 +718,12 @@ final class EditorController: NSObject {
             case (kVK_Return, [.command]):
                 togglePreview()
                 commit(.paste(model.settings.editorPasteFormat)); return true
+            case (kVK_Return, [.command, .option]):
+                togglePreview()
+                commit(.paste(.rich)); return true
+            case (kVK_Return, [.command, .shift]):
+                togglePreview()
+                commit(.copy); return true
             default:
                 break
             }

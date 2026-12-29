@@ -100,7 +100,9 @@ extension AppModel {
             return
         }
         // テキスト
-        var plain = settings.recordPlainText ? str : nil
+        let formatted = CaptureRules.hasFormatting(types: typeSet)
+        var plain = CaptureRules.recordedText(string: str, url: formatted ? nil : pb.string(forType: .URL),
+                                              recordPlainText: settings.recordPlainText, recordURL: settings.recordURL)
         var rtf = settings.recordRTF ? pb.data(forType: .rtf) : nil
         var html = settings.recordHTML ? pb.string(forType: .html) : nil
         if let r = rtf, r.count > 5_000_000 { rtf = nil }
@@ -117,7 +119,9 @@ extension AppModel {
             }
             let item = ClipItem(kind: .text, sourceBundleID: bundleID, sourceAppName: appName, text: plain, contentHash: ClipItem.textHash(plain))
             if skipByOncePause() { return }
-            add(item, imageData: nil, rich: rtf != nil || html != nil ? RichContent(rtf: rtf, html: html) : nil, changeCount: changeCount)
+            let id = add(item, imageData: nil, rich: rtf != nil || html != nil ? RichContent(rtf: rtf, html: html) : nil, changeCount: changeCount)
+            // 前にコピーした同じ文字に書式が付いていても、最後にコピーしたのは書式なしなので外す
+            if let id, !formatted { removeRich(id) }
             return
         }
         if settings.recordImages, let imageType, let data = pb.data(forType: imageType) {

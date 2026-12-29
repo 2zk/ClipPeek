@@ -222,6 +222,14 @@ public enum HistoryTab: String, CaseIterable, Codable, Sendable {
         case .file: return item.kind == .file
         }
     }
+
+    /// 削除を取り消したときに見せるタブ。消したときのタブを優先し、なければ、出ているタブから選ぶ。
+    /// どのタブも隠しているときは、隠しているタブを返す（そのことを知らせるため）
+    public static func toShow(_ item: ClipItem, deletedFrom: HistoryTab?, isVisible: (HistoryTab) -> Bool) -> HistoryTab? {
+        let tabs = allCases.filter { $0.contains(item) }
+        if let deletedFrom, tabs.contains(deletedFrom), isVisible(deletedFrom) { return deletedFrom }
+        return tabs.first(where: isVisible) ?? tabs.first
+    }
 }
 
 public enum HistorySortOrder: String, Codable, CaseIterable, Sendable {
