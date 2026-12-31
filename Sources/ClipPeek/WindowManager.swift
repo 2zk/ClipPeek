@@ -56,7 +56,8 @@ final class WindowManager: NSObject, NSWindowDelegate {
     private var settingsWindow: NSWindow?
     private var snippetsWindow: NSWindow?
 
-    func showSettings() {
+    /// anchor は、パネルから開いたときのパネルの枠（その画面に開く）
+    func showSettings(from anchor: CGRect? = nil) {
         if settingsWindow == nil {
             // macOS の設定の窓と同じく、ツールバーでペインを切り替える。窓の題はペインの名前にする
             // 前回見ていたペイン。ペインを並べると先頭が選ばれて上書きされるので、その前に読む
@@ -95,18 +96,18 @@ final class WindowManager: NSObject, NSWindowDelegate {
             // 「視差効果を減らす」のときは動かさない
             tabs.transitionOptions = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? [] : [.crossfade, .allowUserInteraction]
         }
-        present(settingsWindow!)
+        present(settingsWindow!, from: anchor)
     }
 
     /// 設定の窓を開き、指定したペインを出す
-    func showSettings(pane: SettingsPane) {
-        showSettings()
+    func showSettings(pane: SettingsPane, from anchor: CGRect? = nil) {
+        showSettings(from: anchor)
         guard let tabs = settingsWindow?.contentViewController as? SettingsTabController,
               let i = SettingsPane.allCases.firstIndex(of: pane) else { return }
         tabs.selectedTabViewItemIndex = i
     }
 
-    func showSnippets() {
+    func showSnippets(from anchor: CGRect? = nil) {
         if snippetsWindow == nil {
             let host = NSHostingController(rootView: SnippetEditorView(model: SnippetEditorModel()))
             // 選んだものによって中身の高さが変わっても、窓の大きさは変えない。
@@ -121,13 +122,20 @@ final class WindowManager: NSObject, NSWindowDelegate {
             w.delegate = self
             snippetsWindow = w
         }
-        present(snippetsWindow!)
+        present(snippetsWindow!, from: anchor)
     }
 
-    private func present(_ w: NSWindow) {
+    private func present(_ w: NSWindow, from anchor: CGRect?) {
         PanelController.shared.closeUnlessFixed()
         NSApp.activate(ignoringOtherApps: true)
-        if !w.isVisible { w.center() }
+        if !w.isVisible {
+            if let area = anchor.flatMap({ WindowPlacement.screen(containing: $0, in: NSScreen.screens.map(\.visibleFrame)) }) {
+                // center() は開いた元の画面を選べないので、同じように中央の少し上へ自分で置く
+                w.setFrameOrigin(WindowPlacement.centered(w.frame.size, in: area, lift: max(0, area.height - w.frame.height) / 6).origin)
+            } else {
+                w.center()
+            }
+        }
         w.makeKeyAndOrderFront(nil)
     }
 
@@ -153,5 +161,10 @@ extension NSScreen {
     static var underMouse: NSScreen? {
         let mouse = NSEvent.mouseLocation
         return screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? main ?? screens.first
+    }
+
+    /// 開いた元の窓（anchor）のある画面の、使える範囲。なければポインタのある画面
+    static func visibleFrame(near anchor: CGRect?) -> CGRect? {
+        WindowPlacement.screen(anchor: anchor, visibleFrames: screens.map(\.visibleFrame), fallback: underMouse?.visibleFrame)
     }
 }

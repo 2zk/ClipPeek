@@ -64,6 +64,7 @@ extension PanelController {
         }
         let files = selectedFiles.map(\.url)
         let items = selectedItems
+        let from = window.frame
         pasteFromPanel { target in
             if case .file = selected[0] {
                 // フォルダタブのファイル: 貼る前の内容に戻し、履歴に記録しない（SPEC 5.7）
@@ -74,7 +75,7 @@ extension PanelController {
                 }
             } else if case .snippet = selected[0] {
                 // 入力欄があれば入力画面を出し、自動で入る値を埋めてから貼る（SPEC 7.3）
-                SnippetExpander.paste(selected.compactMap(\.snippet), plain: mode == .plain, target: target)
+                SnippetExpander.paste(selected.compactMap(\.snippet), plain: mode == .plain, target: target, from: from)
             } else {
                 PasteService.shared.pasteHistoryItems(items, mode: mode, target: target, onPasted: onPasted)
             }
@@ -111,11 +112,12 @@ extension PanelController {
         let plain = model.settings.alwaysPlainText
         // 始められないと分かっているとき（自動で貼り付けない設定、許可がない）は、入力画面を出さない。理由は SequencePaster が知らせる
         let canStart = model.settings.autoPaste && AX.isTrusted
+        let from = window.frame
         pasteFromPanel { target in
             let snippets = canStart ? selected.compactMap(\.snippet) : []
             // スニペットの入力欄は、始める前にまとめて尋ねる（SPEC 7.3）。やめたら始めない。
             // 自動で入る値も、ここで展開しておく（書くときはクリップボードを空にした後なので、{{clipboard}} が空になってしまう）
-            SnippetExpander.expandEach(snippets) { contents in
+            SnippetExpander.expandEach(snippets, from: from) { contents in
                 guard var contents = contents.map({ $0[...] }) else { return }
                 let entries: [SequencePasteFlow.Entry] = selected.compactMap { row in
                     switch row {
@@ -166,14 +168,16 @@ extension PanelController {
     /// 注釈エディタで開く（SPEC 9 章）。⌘Return では、パネルを開く前のアプリに貼る
     func openAnnotationEditor(item: ClipItem) {
         let target = currentPasteTarget
+        let from = window.frame
         if !fixed { close() }
-        AnnotationEditorController.shared.openHistoryItem(item, target: target)
+        AnnotationEditorController.shared.openHistoryItem(item, target: target, from: from)
     }
 
     func openAnnotationEditor(file url: URL) {
         let target = currentPasteTarget
+        let from = window.frame
         if !fixed { close() }
-        AnnotationEditorController.shared.openFile(url, target: target)
+        AnnotationEditorController.shared.openFile(url, target: target, from: from)
     }
 
     /// パネルから貼る決まった手順: 貼り付け先を決め、パネルを隠してから貼り、固定中なら貼った後にまた出す
@@ -222,8 +226,9 @@ extension PanelController {
         // スニペットだけを選んだときは、入力画面を出して埋めてから入れる
         let snippets = selected.compactMap(\.snippet)
         if !snippets.isEmpty, snippets.count == selected.count {
+            let from = window.frame
             if fixed { leaveInsertModeWhileFixed() } else { close() }
-            SnippetExpander.expand(snippets, separator: model.settings.separator.string) { content in
+            SnippetExpander.expand(snippets, separator: model.settings.separator.string, from: from) { content in
                 if let content { EditorController.shared.insertAtCursor(content.text) }
             }
             return
@@ -279,8 +284,9 @@ extension PanelController {
         } else if case .snippet? = selectedRows.first {
             // 貼るときと同じく、選んだスニペットをすべてつなぐ（入力欄があれば尋ねる）
             let snippets = selectedRows.compactMap(\.snippet)
+            let from = window.frame
             closeUnlessFixed()
-            SnippetExpander.copy(snippets)
+            SnippetExpander.copy(snippets, from: from)
         } else if !selectedFiles.isEmpty {
             FileWriter.copyAndRecord(selectedFiles.map(\.url))
         }
@@ -385,8 +391,9 @@ extension PanelController {
                 openAnnotationEditor(item: image)
             } else if case .snippet(_, let s)? = selectedRows.first {
                 let target = currentPasteTarget
+                let from = window.frame
                 closeUnlessFixed()
-                EditorController.shared.open(text: s.body, target: target, notice: nil)
+                EditorController.shared.open(text: s.body, target: target, notice: nil, from: from)
             }
             return
         }
@@ -405,7 +412,8 @@ extension PanelController {
             }
         }
         let target = currentPasteTarget
+        let from = window.frame
         closeUnlessFixed()
-        EditorController.shared.open(text: texts.joined(separator: model.settings.separator.string), target: target, notice: notice)
+        EditorController.shared.open(text: texts.joined(separator: model.settings.separator.string), target: target, notice: notice, from: from)
     }
 }

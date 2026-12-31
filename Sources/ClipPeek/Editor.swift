@@ -218,12 +218,13 @@ final class EditorController: NSObject {
     }
 
     /// ⌘N: 空で開く。今の下書きは控えに移す。
-    func openNew(target: NSRunningApplication?) {
-        open(text: "", target: target, notice: nil)
+    func openNew(target: NSRunningApplication?, from anchor: CGRect? = nil) {
+        open(text: "", target: target, notice: nil, from: anchor)
     }
 
     /// ⌘E: 中身を入れて開く。今の下書きは控えに移す。
-    func open(text: String, target: NSRunningApplication?, notice: String?) {
+    /// anchor は、開いた元のパネルの枠（パネルを閉じる前に読む）
+    func open(text: String, target: NSRunningApplication?, notice: String?, from anchor: CGRect? = nil) {
         syncDraftFromView()
         let hadDraft = !model.drafts.current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         var notices: [String] = []
@@ -237,7 +238,7 @@ final class EditorController: NSObject {
         model.drafts.archiveCurrentAsUnfinished()
         model.drafts.current = text
         model.saveDrafts()
-        showWindow(target: target.map(PasteTarget.capture))
+        showWindow(target: target.map(PasteTarget.capture), from: anchor)
         setText(text)
         restoreButton.isHidden = !hadDraft
         if let notice { notices.append(notice) }
@@ -284,10 +285,10 @@ final class EditorController: NSObject {
         textView.insertText(TextTransforms.normalizeLineEndings(text, to: .lf), replacementRange: textView.selectedRange())
     }
 
-    private func showWindow(target: PasteTarget?) {
+    private func showWindow(target: PasteTarget?, from anchor: CGRect? = nil) {
         if !targetLocked, let target { setTarget(target, flash: false) }
         pendingTitleConfirm = false
-        if !window.isVisible { position() }
+        if !window.isVisible { position(from: anchor) }
         // 見た目の確認のまま閉じていたら、書く画面に戻して開く
         if previewing { togglePreview() }
         applyTextSize()
@@ -313,23 +314,15 @@ final class EditorController: NSObject {
         model.updateSettings { $0.editorFrame = f }
     }
 
-    private func position() {
-        if let s = model.settings.editorFrame {
-            let r = NSRectFromString(s)
-            if r.width > 200, NSScreen.screens.contains(where: { $0.visibleFrame.intersects(r) }) {
-                window.setFrame(r, display: true)
-                return
-            }
-        }
-        // 初めて開くときは、マウスカーソルの近くに開く
-        let mouse = NSEvent.mouseLocation
-        guard let screen = NSScreen.underMouse else { return }
-        let vf = screen.visibleFrame
-        let size = window.frame.size
-        var o = NSPoint(x: mouse.x - size.width / 2, y: mouse.y - size.height / 2)
-        o.x = min(max(o.x, vf.minX + 4), vf.maxX - size.width - 4)
-        o.y = min(max(o.y, vf.minY + 4), vf.maxY - size.height - 4)
-        window.setFrameOrigin(o)
+    /// パネルから開いたときはパネルのあった位置、そのほかは前回の位置に出す（SPEC 4.6）
+    private func position(from anchor: CGRect?) {
+        let frame = WindowPlacement.editorFrame(
+            saved: model.settings.editorFrame.map(NSRectFromString),
+            defaultSize: window.frame.size, minimumSize: window.minSize,
+            anchor: anchor, anchorStays: PanelController.shared.fixed,
+            pointer: NSEvent.mouseLocation, pointerScreen: NSScreen.underMouse?.visibleFrame,
+            visibleFrames: NSScreen.screens.map(\.visibleFrame))
+        if let frame { window.setFrame(frame, display: true) }
     }
 
     private func setText(_ text: String) {

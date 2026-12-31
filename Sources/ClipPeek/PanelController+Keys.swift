@@ -92,13 +92,14 @@ extension PanelController {
         case (kVK_ANSI_N, [.command]):
             guard !insertMode else { return true }
             let target = currentPasteTarget
+            let from = window.frame
             closeUnlessFixed()
-            EditorController.shared.openNew(target: target)
+            EditorController.shared.openNew(target: target, from: from)
             return true
         case (kVK_ANSI_L, [.command]): toggleFixed(); return true
         case (kVK_ANSI_J, [.command]): showMoreMenu(); return true
         // macOS の標準のキー: ⌘, で設定、⌘W で閉じる（固定中は位置を覚えたまま隠す）
-        case (kVK_ANSI_Comma, [.command]): WindowManager.shared.showSettings(); return true
+        case (kVK_ANSI_Comma, [.command]): WindowManager.shared.showSettings(from: window.frame); return true
         case (kVK_ANSI_W, [.command]):
             if fixed { hideWhileFixed() } else { close() }
             return true

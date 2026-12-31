@@ -275,15 +275,16 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         open(data: png, origin: .freshCapture(fileURL: fileURL), target: nil, document: nil)
     }
 
-    /// 画像タブの項目を開く。注釈を残している項目は、注釈を直せる状態で開く
-    func openHistoryItem(_ item: ClipItem, target: NSRunningApplication?) {
+    /// 画像タブの項目を開く。注釈を残している項目は、注釈を直せる状態で開く。
+    /// anchor は、開いた元のパネルの枠（その画面に開く）
+    func openHistoryItem(_ item: ClipItem, target: NSRunningApplication?, from anchor: CGRect? = nil) {
         if let saved = model.savedAnnotation(for: item) {
             open(data: saved.original, origin: .capture(itemID: item.id, fileURL: item.screenshotPath.map(URL.init(fileURLWithPath:))),
-                 target: target, document: saved.document)
+                 target: target, document: saved.document, from: anchor)
             return
         }
         if item.kind == .file, let f = item.files?.first, f.isImageFile, FileManager.default.fileExists(atPath: f.effectivePath) {
-            return openFile(URL(fileURLWithPath: f.effectivePath), target: target)
+            return openFile(URL(fileURLWithPath: f.effectivePath), target: target, from: anchor)
         }
         guard let data = model.imageData(for: item) else {
             HUD.shared.show(L("画像を読めませんでした", "Couldn't read the image"))
@@ -295,18 +296,18 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         let origin: AnnotationOrigin = ownCapture
             ? .capture(itemID: item.id, fileURL: item.screenshotPath.map(URL.init(fileURLWithPath:)))
             : .historyImage(itemID: item.id)
-        open(data: data, origin: origin, target: target, document: nil)
+        open(data: data, origin: origin, target: target, document: nil, from: anchor)
     }
 
     /// Finder やフォルダタブの画像ファイルを開く
-    func openFile(_ url: URL, target: NSRunningApplication?) {
+    func openFile(_ url: URL, target: NSRunningApplication?, from anchor: CGRect? = nil) {
         let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
         let fp = AnnotationOrigin.fingerprint(size: (attrs?[.size] as? Int) ?? 0, modified: attrs?[.modificationDate] as? Date)
         let fileOrigin = AnnotationOrigin.file(url, fingerprint: fp)
         let key = fileOrigin.editedFromKey
         // 前に直したことがあれば、その注釈を開き直す
         if let key, let item = model.history.items.first(where: { $0.editedFrom == key }), let saved = model.savedAnnotation(for: item) {
-            open(data: saved.original, origin: fileOrigin, target: target, document: saved.document)
+            open(data: saved.original, origin: fileOrigin, target: target, document: saved.document, from: anchor)
             return
         }
         guard let size = attrs?[.size] as? Int, size <= model.settings.maxImageBytes,
@@ -314,10 +315,10 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
             HUD.shared.show(L("画像を読めませんでした（大きすぎるか、読めない形式です）", "Couldn't read the image (too large or unsupported format)"))
             return
         }
-        open(data: data, origin: fileOrigin, target: target, document: nil)
+        open(data: data, origin: fileOrigin, target: target, document: nil, from: anchor)
     }
 
-    private func open(data: Data, origin: AnnotationOrigin, target: NSRunningApplication?, document: AnnotationDocument?) {
+    private func open(data: Data, origin: AnnotationOrigin, target: NSRunningApplication?, document: AnnotationDocument?, from anchor: CGRect? = nil) {
         guard let image = ImageCodec.decode(data, immediately: true) else {
             HUD.shared.show(L("画像を読めませんでした", "Couldn't read the image"))
             return
@@ -347,7 +348,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         canvas.baseChanged()
         syncControls()
         setStatus("")
-        if !window.isVisible { position() }
+        if !window.isVisible { position(from: anchor) }
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(canvas)
         NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [
@@ -356,10 +357,9 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         ])
     }
 
-    /// ポインタのある画面の中央に、画像の大きさに合わせて開く
-    private func position() {
-        guard let screen = NSScreen.underMouse else { return }
-        let vf = screen.visibleFrame
+    /// 開いた元のパネルのある画面（なければポインタのある画面）の中央に、画像の大きさに合わせて開く
+    private func position(from anchor: CGRect?) {
+        guard let vf = NSScreen.visibleFrame(near: anchor) else { return }
         let pts = CGSize(width: doc.size.width / doc.effectiveScale, height: doc.size.height / doc.effectiveScale)
         let w = min(vf.width * 0.9, max(720, pts.width + 40)), h = min(vf.height * 0.9, max(420, pts.height + 130))
         window.setFrame(NSRect(x: vf.midX - w / 2, y: vf.midY - h / 2, width: w, height: h), display: false)

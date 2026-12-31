@@ -82,7 +82,9 @@ final class StatusMenu: NSObject {
         let peek = ClosureMenuItem(title: L("フォルダ常時表示", "Always-Visible Folder"), shortcut: .folderPeek) { FolderPeekController.shared.toggle() }
         peek.state = FolderPeekController.shared.wanted ? .on : .off
         menu.addItem(peek)
-        menu.addItem(ClosureMenuItem(title: L("スニペットを編集…", "Edit Snippets…")) { WindowManager.shared.showSnippets() })
+        menu.addItem(ClosureMenuItem(title: L("スニペットを編集…", "Edit Snippets…")) {
+            WindowManager.shared.showSnippets(from: forPanel ? PanelController.shared.window.frame : nil)
+        })
         menu.addItem(.separator())
         let later = { (action: @escaping @MainActor () -> Void) in Self.afterMenuCloses(forPanel: forPanel, action) }
         menu.addItem(ClosureMenuItem(title: L("スクリーンショット（範囲）", "Screenshot (Selection)"), shortcut: .screenshotRegion, handler: later { ScreenshotController.shared.startRegion() }))
@@ -117,7 +119,7 @@ final class StatusMenu: NSObject {
         menu.addItem(pause)
         menu.addItem(.separator())
         menu.addItem(forPanel
-            ? ClosureMenuItem(title: L("設定…", "Settings…"), keyEquivalent: ",") { WindowManager.shared.showSettings() }
+            ? ClosureMenuItem(title: L("設定…", "Settings…"), keyEquivalent: ",") { WindowManager.shared.showSettings(from: PanelController.shared.window.frame) }
             : ClosureMenuItem(title: L("設定…", "Settings…"), shortcut: .settings) { WindowManager.shared.showSettings() })
         if !forPanel {
             menu.addItem(.separator())

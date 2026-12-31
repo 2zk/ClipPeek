@@ -83,7 +83,7 @@ extension PanelController {
         if let m = folderMessage {
             let lines = m.components(separatedBy: "\n")
             emptyState.configure(symbol: "exclamationmark.triangle", title: lines.first ?? m, message: lines.dropFirst().joined(separator: "\n"),
-                                 buttonTitle: L("設定を開く", "Open Settings")) { WindowManager.shared.showSettings(pane: .folders) }
+                                 buttonTitle: L("設定を開く", "Open Settings")) { [window] in WindowManager.shared.showSettings(pane: .folders, from: window.frame) }
             return
         }
         // 探したが見つからない
@@ -124,7 +124,7 @@ extension PanelController {
         case .snippets:
             emptyState.configure(symbol: "text.quote", title: L("スニペットはまだありません", "No snippets yet"),
                                  message: L("よく使う文章を登録しておくと、ここから貼れます。", "Save text you use often, then paste it from here."),
-                                 buttonTitle: L("スニペットを編集…", "Edit Snippets…")) { WindowManager.shared.showSnippets() }
+                                 buttonTitle: L("スニペットを編集…", "Edit Snippets…")) { [window] in WindowManager.shared.showSnippets(from: window.frame) }
         case .folder:
             emptyState.configure(symbol: "folder", title: L("表示できるファイルはありません", "No files to show"),
                                  message: L("このフォルダに画像を置くと、ここに並びます。表示する種類は設定で変えられます。", "Images in this folder appear here. You can change which file types are shown in Settings."))

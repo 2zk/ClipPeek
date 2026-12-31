@@ -59,7 +59,7 @@ final class SnippetShortcutCenter {
             guard let s = lib.snippet(id: id) else { return }
             // エディタが手前にあるときは、エディタに入れる
             if EditorController.shared.window.isKeyWindow {
-                SnippetExpander.expand([s], separator: "") { content in
+                SnippetExpander.expand([s], separator: "", from: EditorController.shared.window.frame) { content in
                     if let content { EditorController.shared.insertAtCursor(content.text) }
                 }
                 return

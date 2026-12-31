@@ -41,8 +41,9 @@ enum SnippetExpander {
 
     /// 展開する。入力欄があれば入力画面を出す。取りやめたら nil を返す。
     /// 複数のときは、入力欄をまとめて 1 回だけ尋ね、本文を区切りでつなぐ（書式・画像・カーソル位置は使わない）
-    static func expand(_ snippets: [Snippet], separator: String, completion: @escaping (SnippetContent?) -> Void) {
-        expandEach(snippets) { contents in
+    /// anchor は、パネルから開いたときのパネルの枠（入力画面をその画面に出す）
+    static func expand(_ snippets: [Snippet], separator: String, from anchor: CGRect? = nil, completion: @escaping (SnippetContent?) -> Void) {
+        expandEach(snippets, from: anchor) { contents in
             guard let contents, !contents.isEmpty else { return completion(nil) }
             completion(contents.count == 1 ? contents[0]
                        : SnippetContent(text: contents.map(\.text).joined(separator: separator), rtf: nil, imagePNG: nil, cursorOffsetFromEnd: nil))
@@ -50,7 +51,7 @@ enum SnippetExpander {
     }
 
     /// つながずに、1 つずつ展開する（順番に貼るとき）。入力欄は、まとめて 1 回だけ尋ねる。取りやめたら nil を返す
-    static func expandEach(_ snippets: [Snippet], completion: @escaping ([SnippetContent]?) -> Void) {
+    static func expandEach(_ snippets: [Snippet], from anchor: CGRect? = nil, completion: @escaping ([SnippetContent]?) -> Void) {
         guard !snippets.isEmpty else { return completion([]) }
         let ctx = context()
         let prepared = snippets.map { SnippetTemplate.prepare(body: $0.body, raw: $0.raw, title: $0.title, context: ctx) }
@@ -67,7 +68,7 @@ enum SnippetExpander {
         }
         if fields.isEmpty { return finish([:], [:]) }
         let title = snippets.count == 1 ? snippets[0].title : L("\(snippets.count) 件のスニペット", "\(snippets.count) snippets")
-        SnippetFillForm.shared.show(title: title, fields: fields, onDone: finish, onCancel: { completion(nil) })
+        SnippetFillForm.shared.show(title: title, fields: fields, from: anchor, onDone: finish, onCancel: { completion(nil) })
     }
 
     /// 書式付きのスニペットに、同じ置き換えを当てる（書式を残したまま値を埋める）
@@ -81,8 +82,8 @@ enum SnippetExpander {
 
     /// 展開して、貼り付け先に貼る。貼った後は前のクリップボードに戻す（SPEC 5.7）。
     /// plain なら書式を外し、本文があれば画像も渡さない（画像だけのスニペットは、画像を貼る）
-    static func paste(_ snippets: [Snippet], plain: Bool = false, target: NSRunningApplication?) {
-        expand(snippets, separator: AppModel.shared.settings.separator.string) { content in
+    static func paste(_ snippets: [Snippet], plain: Bool = false, target: NSRunningApplication?, from anchor: CGRect? = nil) {
+        expand(snippets, separator: AppModel.shared.settings.separator.string, from: anchor) { content in
             guard var content else { return }
             if plain {
                 content.rtf = nil
@@ -97,8 +98,8 @@ enum SnippetExpander {
     }
 
     /// 展開してクリップボードにコピーする
-    static func copy(_ snippets: [Snippet]) {
-        expand(snippets, separator: AppModel.shared.settings.separator.string) { content in
+    static func copy(_ snippets: [Snippet], from anchor: CGRect? = nil) {
+        expand(snippets, separator: AppModel.shared.settings.separator.string, from: anchor) { content in
             guard let content else { return }
             ClipboardMonitor.shared.writeOwn { pb in
                 pb.clearContents()
@@ -127,7 +128,7 @@ final class SnippetFillForm: NSObject, NSWindowDelegate {
     private var onDone: (([String: String], [String: Bool]) -> Void)?
     private var onCancel: (() -> Void)?
 
-    func show(title: String, fields: [TemplateField], onDone: @escaping ([String: String], [String: Bool]) -> Void, onCancel: @escaping () -> Void) {
+    func show(title: String, fields: [TemplateField], from anchor: CGRect? = nil, onDone: @escaping ([String: String], [String: Bool]) -> Void, onCancel: @escaping () -> Void) {
         // 前の画面が開いたままなら、取りやめてから開き直す
         if window != nil { cancel() }
         self.fields = fields
@@ -205,7 +206,7 @@ final class SnippetFillForm: NSObject, NSWindowDelegate {
         // 欄を上から順に Tab で回る
         let focusables = controls.map { ($0 as? NSScrollView)?.documentView ?? $0 }
         for (a, b) in zip(focusables, focusables.dropFirst() + focusables.prefix(1)) { a.nextKeyView = b }
-        if let vf = NSScreen.underMouse?.visibleFrame { w.setFrameOrigin(NSPoint(x: vf.midX - size.width / 2, y: vf.midY - size.height / 2 + 80)) }
+        if let vf = NSScreen.visibleFrame(near: anchor) { w.setFrameOrigin(WindowPlacement.centered(w.frame.size, in: vf, lift: 80).origin) }
         window = w
         w.makeKeyAndOrderFront(nil)
         w.makeFirstResponder(focusables.first)

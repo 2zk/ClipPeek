@@ -28,7 +28,7 @@ extension PanelController {
         guard !selected.isEmpty else { return }
         if selected.last?.snippetFolder != nil {
             add(L("開く", "Open"), .return()) { [weak self] in self?.openSelectedSnippetFolder() }
-            add(L("スニペットを編集…", "Edit Snippets…")) { WindowManager.shared.showSnippets() }
+            add(L("スニペットを編集…", "Edit Snippets…")) { [window] in WindowManager.shared.showSnippets(from: window.frame) }
             return
         }
         // フォルダの中では、マウスだけでも一覧に戻れるようにする（SPEC 7.2）

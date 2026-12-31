@@ -463,7 +463,7 @@ final class FolderPeekController: NSObject {
 
     private func edit(_ url: URL) {
         closeQuickLook(returnKey: false)
-        AnnotationEditorController.shared.openFile(url, target: FocusTracker.shared.currentExternalFrontmost())
+        AnnotationEditorController.shared.openFile(url, target: FocusTracker.shared.currentExternalFrontmost(), from: window.frame)
     }
 
     private func copyPaths(_ urls: [URL]) {

@@ -60,18 +60,11 @@ public enum FolderPeekLogic {
 
     /// 前回の枠を、今ある画面に収まる形にする。覚えていないか、どの画面にも重ならないときは、fallback の画面の左上に出す
     public static func frame(saved: CGRect?, visibleFrames: [CGRect], fallback: CGRect) -> CGRect {
-        func overlap(_ a: CGRect, _ b: CGRect) -> CGFloat {
-            let r = a.intersection(b)
-            return r.isNull ? 0 : r.width * r.height
-        }
-        let screen = saved.flatMap { s in visibleFrames.filter { overlap(s, $0) > 0 }.max { overlap(s, $0) < overlap(s, $1) } }
+        let screen = saved.flatMap { WindowPlacement.screen(containing: $0, in: visibleFrames) }
         let area = screen ?? fallback
         var r = saved ?? CGRect(origin: .zero, size: defaultSize)
-        r.size.width = min(max(r.width, minimumSize.width), area.width)
-        r.size.height = min(max(r.height, minimumSize.height), area.height)
+        r.size = WindowPlacement.fitted(r, in: area, minimumSize: minimumSize).size
         if screen == nil { r.origin = CGPoint(x: area.minX + 16, y: area.maxY - r.height - 16) }
-        r.origin.x = min(max(r.minX, area.minX), area.maxX - r.width)
-        r.origin.y = min(max(r.minY, area.minY), area.maxY - r.height)
-        return r
+        return WindowPlacement.fitted(r, in: area)
     }
 }
