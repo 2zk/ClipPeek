@@ -40,16 +40,22 @@ final class KeyPanel: NSPanel {
     /// パネルの右クリックメニュー（SPEC 5.9）に使うため、先にパネルで受ける
     /// ⌘A も「編集」メニューの「すべてを選択」が先に受け取るので、フォルダタブの全選択（SPEC 6.4）のために先に受ける。
     /// ⌘W は「ファイル」メニューの「閉じる」が先に受け取り、固定まで外してしまうので、固定したまま隠す（SPEC 4.3）ために先に受ける。
-    /// パネルで使わないとき（検索欄に文字があるときなど）は、そのままメニューに渡る
+    /// ⌘Z も「編集」メニューの「取り消す」が先に受け取り、後からゴミ箱に入れたファイルより先に検索欄の文字を戻してしまうので、
+    /// 行った順に取り消す（SPEC 5.9）ために先に受ける。
+    /// パネルで使わないとき（検索欄に文字があるときなど）は、そのままメニューに渡る。
+    /// ほかの窓で使われなかったキーが回ってきても、固定ウィンドウなどが動かないよう、キーを受けている窓だけで使う
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if isKeyWindow, takesBeforeMenu(event) { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    /// 「編集」メニューなどより先に、パネルの操作として使ったか
+    func takesBeforeMenu(_ event: NSEvent) -> Bool {
         let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
         let code = Int(event.keyCode)
-        let takesFirst = (mods == .control && [kVK_Return, kVK_ANSI_KeypadEnter].contains(code)) || (mods == .command && [kVK_ANSI_A, kVK_ANSI_W].contains(code))
-        if event.type == .keyDown, takesFirst,
-           !isComposingText, let h = keyHandler, h(event) {
-            return true
-        }
-        return super.performKeyEquivalent(with: event)
+        let takesFirst = (mods == .control && [kVK_Return, kVK_ANSI_KeypadEnter].contains(code)) || (mods == .command && [kVK_ANSI_A, kVK_ANSI_W, kVK_ANSI_Z].contains(code))
+        guard event.type == .keyDown, takesFirst, !isComposingText, let h = keyHandler else { return false }
+        return h(event)
     }
 
     // MARK: Quick Look（SPEC 6.4）。パネルが操作中のウインドウのあいだ、Quick Look の中身を受け持つ

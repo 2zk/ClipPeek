@@ -362,7 +362,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         guard let vf = NSScreen.visibleFrame(near: anchor) else { return }
         let pts = CGSize(width: doc.size.width / doc.effectiveScale, height: doc.size.height / doc.effectiveScale)
         let w = min(vf.width * 0.9, max(720, pts.width + 40)), h = min(vf.height * 0.9, max(420, pts.height + 130))
-        window.setFrame(NSRect(x: vf.midX - w / 2, y: vf.midY - h / 2, width: w, height: h), display: false)
+        window.center(size: CGSize(width: w, height: h), in: vf)
     }
 
     // MARK: - 編集

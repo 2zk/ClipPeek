@@ -168,3 +168,13 @@ extension NSScreen {
         WindowPlacement.screen(anchor: anchor, visibleFrames: screens.map(\.visibleFrame), fallback: underMouse?.visibleFrame)
     }
 }
+
+extension NSWindow {
+    /// area の中央に置く。中身に要る幅や高さが size より大きいと、表示するときに窓が右と下にだけ広がるので、
+    /// 先に配置を済ませ、広がった後の大きさで中央に合わせる
+    func center(size: CGSize, in area: CGRect) {
+        setFrame(WindowPlacement.centered(size, in: area), display: false)
+        layoutIfNeeded()
+        setFrame(WindowPlacement.centered(frame.size, in: area), display: false)
+    }
+}
