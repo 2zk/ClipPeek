@@ -449,6 +449,9 @@ public final class SequencePasteFlow {
     private var generation = 0
     /// 1 件を貼っている途中（⌘V を送り終えるまで）。その間に押されたキーは、終わってから順に行う
     private var pasting = false
+    /// 始めてから、1 件目を貼るまで（貼り付け先が手前に来るのを待っている間）。
+    /// ここで貼ると手前の別のアプリに入るので、「次を貼る」は 1 件目の後に回す
+    private var starting = false
     private var queued: [() -> Void] = []
     /// 最後の 1 件を貼った後の終わらせる処理の番号（その前に「1 つ戻る」を押したら番号を変えて取り消す）
     private var finishID = 0
@@ -473,6 +476,7 @@ public final class SequencePasteFlow {
         guard paster.environment.canSendKeys else { host?.sequenceNotice(.noPermission); return }
         generation += 1
         pasting = false
+        starting = true
         queued = []
         self.entries = entries
         state = PasteSequence(count: entries.count, now: paster.environment.now)
@@ -488,13 +492,14 @@ public final class SequencePasteFlow {
         paster.waitForFrontmost(target) { [weak self] ok in
             guard let self, self.generation == gen else { return }
             if !ok { return self.finish(restore: true, .targetNotInFront) }
+            self.starting = false
             self.pasteNext()
         }
     }
 
-    /// 貼っている途中なら、終わってから行う
+    /// 貼っている途中か、1 件目をまだ貼っていないなら、終わってから行う
     private func serial(_ action: @escaping () -> Void) {
-        if pasting { queued.append(action) } else { action() }
+        if pasting || starting { queued.append(action) } else { action() }
     }
 
     public func pasteNext() {
@@ -505,6 +510,8 @@ public final class SequencePasteFlow {
     }
 
     public func back() {
+        // まだ何も貼っていないので、戻る先がない
+        guard !starting else { return }
         serial { [weak self] in
             guard let self, self.isActive, let i = self.state.back(now: self.paster.environment.now) else { return }
             // 最後の 1 件の後に予約した終わらせる処理は取り消す（戻って貼り直した直後に、元のクリップボードへ戻されないように）
@@ -514,7 +521,7 @@ public final class SequencePasteFlow {
     }
 
     public func skip() {
-        guard isActive, !pasting else { return }
+        guard isActive, !pasting, !starting else { return }
         state.skip(now: paster.environment.now)
         if state.isFinished { finish(restore: true, .stopped) } else { updateProgress() }
     }
@@ -571,6 +578,7 @@ public final class SequencePasteFlow {
         guard isActive else { return }
         generation += 1
         pasting = false
+        starting = false
         queued = []
         host?.sequenceEnded()
         // 待っている間に利用者がコピーしたもの（ClipPeek が入れたものではない）は、上書きしない

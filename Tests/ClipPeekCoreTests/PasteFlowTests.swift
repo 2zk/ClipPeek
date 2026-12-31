@@ -486,6 +486,50 @@ final class SequencePasteFlowTests: XCTestCase {
         XCTAssertEqual(b.text, "元の内容")
     }
 
+    /// 貼り付け先が手前に来る前に「次を貼る」を押しても、手前の別のアプリには貼らない。押した分は、1 件目を貼った後に行う
+    func testNextWhileTargetIsComingToFront() {
+        let other = Bench.App(b)
+        b.front = other
+        b.app.activationDelay = 0.7
+        b.startSequence("1", "2", "3")
+        b.advance(0.2)
+        b.sequence.pasteNext()
+        b.advance(3)
+        XCTAssertEqual(other.pasted, [])
+        XCTAssertEqual(b.app.pasted, ["1", "2"])
+        XCTAssertTrue(b.sequence.isActive)
+        b.sequence.pasteNext()
+        b.advance(3)
+        XCTAssertEqual(b.app.pasted, ["1", "2", "3"])
+        XCTAssertEqual(b.text, "元の内容")
+    }
+
+    /// まだ何も貼っていない間は、戻る・飛ばすを無視し、終えるはすぐに効く
+    func testOtherKeysWhileTargetIsComingToFront() {
+        let other = Bench.App(b)
+        b.front = other
+        b.app.activationDelay = 0.7
+        b.startSequence("1", "2")
+        b.advance(0.2)
+        b.sequence.back()
+        b.sequence.skip()
+        b.advance(3)
+        XCTAssertEqual(other.pasted, [])
+        XCTAssertEqual(b.app.pasted, ["1"])
+        b.sequence.stop()
+
+        b.front = other
+        b.startSequence("3", "4")
+        b.advance(0.2)
+        b.sequence.pasteNext()
+        b.sequence.stop()
+        b.advance(3)
+        XCTAssertFalse(b.sequence.isActive)
+        XCTAssertEqual(other.pasted, [])
+        XCTAssertEqual(b.app.pasted, ["1"])
+        XCTAssertEqual(b.text, "元の内容")
+    }
+
     func testBackAfterLastCancelsFinish() {
         b.startSequence("1", "2")
         b.advance(1)
