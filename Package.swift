@@ -37,5 +37,12 @@ let package = Package(
             dependencies: ["ClipPeekCore"],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
+        // macOS の部品を本当に呼ばないと確かめられないもの（描画、Vision、画像の変換、ファイルの読み書き）の試験。
+        // 普段の履歴やクリップボードに触れない決まりは docs/DEVELOPMENT.md にある
+        .testTarget(
+            name: "ClipPeekAppTests",
+            dependencies: ["ClipPeek", "ClipPeekCore"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
     ]
 )

@@ -210,8 +210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 #if DEBUG
 // 開発時の確認用: 注釈の描き方を PNG に書き出して終える（.build/debug/ClipPeek --annotation-selftest 出力先.png）
 if let i = CommandLine.arguments.firstIndex(of: "--annotation-selftest"), CommandLine.arguments.count > i + 1 {
-    AnnotationSelfTest.run(output: CommandLine.arguments[i + 1])
-    exit(0)
+    exit(AnnotationSelfTest.run(output: CommandLine.arguments[i + 1]) ? 0 : 1)
 }
 // サブフォルダのまとめ表示を確かめる（.build/debug/ClipPeek --folder-selftest フォルダ）
 if let i = CommandLine.arguments.firstIndex(of: "--folder-selftest"), CommandLine.arguments.count > i + 1 {

@@ -18,7 +18,12 @@ extension PauseState {
 }
 
 final class AppModel {
-    static let shared = AppModel()
+    static let shared: AppModel = {
+        #if DEBUG
+        TestRun.forbid("AppModel.shared")
+        #endif
+        return AppModel()
+    }()
 
     private(set) var settings = AppSettings()
     /// 今の履歴。一時履歴モードの間は、保存しない一時的な履歴に入れ替える（SPEC 10 章）

@@ -168,7 +168,7 @@ final class FolderService {
         return (result, cut)
     }
 
-    nonisolated private static func readEntries(_ folder: RegisteredFolder, cut: inout Bool) -> ListResult {
+    nonisolated static func readEntries(_ folder: RegisteredFolder, cut: inout Bool) -> ListResult {
         let dir = URL(fileURLWithPath: folder.path, isDirectory: true).standardizedFileURL
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: dir.path, isDirectory: &isDir), isDir.boolValue else { return .missing }

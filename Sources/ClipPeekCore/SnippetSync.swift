@@ -96,7 +96,7 @@ public enum SnippetSync {
     /// 比べるときの中身（ショートカットは Mac ごとなので入れない）。
     /// Snippet に項目を足したら、ここと下の 2 つの変換にも足す（足さないと、同期のたびにその項目が消える）。
     /// すでにある項目の形は変えない。copyID が中身から id を作るので、版の違う Mac の間で同じ写しが二重にできてしまう
-    private struct SnippetRecord: Equatable, Codable {
+    struct SnippetRecord: Equatable, Codable {
         var folderID: UUID
         var title: String
         var body: String
@@ -300,12 +300,18 @@ public enum SnippetSync {
         return result
     }
 
-    /// 食い違いで足す版の id。元の id と中身から決めるので、どちらの Mac で作っても同じになる
-    private static func copyID(of id: UUID, _ record: SnippetRecord) -> UUID {
+    /// 食い違いで足す版の id を決めるときの、中身の書き方（SPEC 7.4）。1 バイトでも変わると、版の違う Mac や
+    /// ほかの OS の版との間で、同じ写しが二重にできる
+    static func copyIDData(_ record: SnippetRecord) -> Data {
         let enc = JSONEncoder()
         enc.outputFormatting = [.sortedKeys]
+        return (try? enc.encode(record)) ?? Data()
+    }
+
+    /// 食い違いで足す版の id。元の id と中身から決めるので、どちらの Mac で作っても同じになる
+    static func copyID(of id: UUID, _ record: SnippetRecord) -> UUID {
         var data = Data(id.uuidString.utf8)
-        data.append((try? enc.encode(record)) ?? Data())
+        data.append(copyIDData(record))
         var bytes = Array(SHA256.hash(data: data).prefix(16))
         bytes[6] = (bytes[6] & 0x0F) | 0x80 // 版 8（独自の決め方）
         bytes[8] = (bytes[8] & 0x3F) | 0x80

@@ -2,7 +2,6 @@ import AppKit
 import Carbon.HIToolbox
 import ClipPeekCore
 import UniformTypeIdentifiers
-import Vision
 
 /// 注釈エディタ（SPEC 9 章）。撮影後のサムネイル、画像タブの項目、フォルダタブの画像から開く。
 /// ClipPeek を手前のアプリにしないパネルなので、貼り付け先のアプリは手前に残ったまま
@@ -21,6 +20,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     private let primaryButton = NSButton()
     private let dragTile = AnnotationDragTile()
     private var redactButton: NSButton!
+    private var qrButton: NSButton!
     private var redactionPopover: NSPopover?
     private var redactionChecks: [NSButton] = []
 
@@ -184,7 +184,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         }
         let rotateL = symbolButton("rotate.left", L("左に 90 度回す（⌘L）", "Rotate left 90° (⌘L)"), #selector(rotateLeft))
         let rotateR = symbolButton("rotate.right", L("右に 90 度回す（⌘R）", "Rotate right 90° (⌘R)"), #selector(rotateRight))
-        let qr = symbolButton("qrcode.viewfinder", L("QR コードを読み取る", "Read QR code"), #selector(readQRCode))
+        qrButton = symbolButton("qrcode.viewfinder", L("QR コードを読み取る", "Read QR code"), #selector(readQRCode))
         redactButton = symbolButton("eye.slash", L("隠す候補を探す（メールアドレス・電話番号・URL など）", "Find things to hide (email addresses, phone numbers, URLs, etc.)"), #selector(findRedactions))
         let undo = symbolButton("arrow.uturn.backward", L("取り消す（⌘Z）", "Undo (⌘Z)"), #selector(undoAction))
         let redo = symbolButton("arrow.uturn.forward", L("やり直す（⇧⌘Z）", "Redo (⇧⌘Z)"), #selector(redoAction))
@@ -205,7 +205,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
 
         let colors = NSStackView(views: colorButtons + [colorWell])
         colors.spacing = 5
-        let top = NSStackView(views: [toolControl, colors, widthControl, rotateL, rotateR, qr, redactButton, undo, redo, NSView()])
+        let top = NSStackView(views: [toolControl, colors, widthControl, rotateL, rotateR, qrButton, redactButton, undo, redo, NSView()])
         top.spacing = 10
         top.setHuggingPriority(.defaultLow, for: .horizontal)
         let bottom = NSStackView(views: [hintLabel, statusLabel, NSView(), dragTile, copyButton, saveButton, primaryButton])
@@ -835,12 +835,19 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
 
     @objc private func readQRCode() {
         guard let base = canvas.currentBase() else { return }
-        DispatchQueue.global(qos: .userInitiated).async {
-            let request = VNDetectBarcodesRequest()
-            request.symbologies = [.qr]
-            try? VNImageRequestHandler(cgImage: base, options: [:]).perform([request])
-            let found = (request.results ?? []).compactMap(\.payloadStringValue)
-            DispatchQueue.main.async { self.showQR(found) }
+        qrButton.isEnabled = false
+        let image = baseImage
+        BarcodeReader.readQRAsync(base) { [weak self] result in
+            guard let self else { return }
+            self.qrButton.isEnabled = true
+            // 読んでいる間に窓を閉じたり別の画像を開いたりしたら、前の画像の結果なので捨てる
+            guard self.window.isVisible, self.baseImage === image else { return }
+            switch result {
+            case .success(let found): self.showQR(found)
+            case .failure(let error):
+                NSLog("ClipPeek: QR コードの読み取りに失敗 \(error)")
+                HUD.shared.show(L("QR コードを読み取れませんでした（\(error.localizedDescription)）", "Couldn't read QR codes (\(error.localizedDescription))"), duration: 4)
+            }
         }
     }
 

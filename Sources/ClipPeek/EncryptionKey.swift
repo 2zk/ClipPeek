@@ -5,7 +5,10 @@ import Security
 /// ClipPeek のデータを置く場所（~/Library/Application Support/ClipPeek）
 enum AppPaths {
     static var dataDirectory: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        #if DEBUG
+        if TestRun.isActive { return TestRun.dataDirectory }
+        #endif
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("ClipPeek", isDirectory: true)
     }
 }
@@ -36,6 +39,9 @@ enum EncryptionKey {
     }
 
     private static func loadOnce() throws -> SymmetricKey {
+        #if DEBUG
+        if TestRun.isActive { return try FileKey.loadOrCreate() } // 試験からキーチェーンに触れない
+        #endif
         if CodeSigning.teamIdentifier != nil {
             return try KeychainKey.loadOrCreate()
         }

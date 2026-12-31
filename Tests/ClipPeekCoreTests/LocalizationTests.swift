@@ -118,7 +118,7 @@ final class LocalizationTests: XCTestCase {
         let missing = try Self.literals(in: "ClipPeek").filter {
             Self.hasJapanese($0.text) && !allowed.contains($0.text)
                 && !$0.isInside(["L", "Bilingual", "NSLog"]) // 記録（NSLog）は開発者向け
-                && !$0.file.hasSuffix("SelfTest.swift") && $0.file != "main.swift" // 開発用の書き出し
+                && !$0.file.hasSuffix("SelfTest.swift") && $0.file != "main.swift" && $0.file != "TestRun.swift" // 開発用の書き出しと、試験の仕掛け
         }
         XCTAssertEqual(missing.map(\.place), [])
     }

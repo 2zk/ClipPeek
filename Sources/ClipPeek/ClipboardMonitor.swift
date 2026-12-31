@@ -3,7 +3,12 @@ import ClipPeekCore
 
 /// クリップボードの変化を見張る。ClipPeek 自身が入れた内容は記録しない。
 final class ClipboardMonitor {
-    static let shared = ClipboardMonitor()
+    static let shared: ClipboardMonitor = {
+        #if DEBUG
+        TestRun.forbid("ClipboardMonitor.shared")
+        #endif
+        return ClipboardMonitor()
+    }()
     private var timer: Timer?
     /// ClipPeek の書き込みと利用者のコピーの見分けは、ClipPeekCore の ClipboardWatch が受け持つ
     let watch = ClipboardWatch(pasteboard: .general)

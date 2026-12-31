@@ -80,13 +80,13 @@ final class SnippetSyncService {
         }
     }
 
-    nonisolated private enum Outcome {
+    nonisolated enum Outcome {
         case merged(SnippetSync.Result)
         case failed(String)
     }
 
     /// ファイルを読み、まとめ、変わっていれば書き戻す（裏で行う。iCloud のファイルは読むときに取り寄せが起きる）
-    nonisolated private static func exchange(url: URL, base: SnippetLibrary?, baseDeleted: [UUID], local: SnippetLibrary) -> Outcome {
+    nonisolated static func exchange(url: URL, base: SnippetLibrary?, baseDeleted: [UUID], local: SnippetLibrary) -> Outcome {
         let coordinator = NSFileCoordinator()
         var remote = SnippetLibrary(folders: [])
         var remoteDeleted: [UUID] = []
