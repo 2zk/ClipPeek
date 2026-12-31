@@ -199,6 +199,7 @@ final class SnippetFillForm: NSObject, NSWindowDelegate {
                          backing: .buffered, defer: false)
         w.title = L("「\(title)」に入れる値", "Values for “\(title)”")
         w.contentView = stack
+        WindowFrameBorder.install(on: w)
         w.level = .floating
         w.isReleasedWhenClosed = false
         w.delegate = self

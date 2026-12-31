@@ -86,35 +86,13 @@ final class KeyPanel: NSPanel {
 }
 
 /// Quick Look の窓はアプリに 1 つしかなく、パネルと小窓で分け合う。
-/// どちらが出したものかと、窓そのものに付ける見た目・置き場所を、ここでまとめて扱う（SPEC 6.4）
+/// どちらが出したものかと、窓の置き場所を、ここでまとめて扱う（SPEC 6.4）
 enum QuickLookOwnership {
     static weak var owner: AnyObject?
 
     /// owner が出した Quick Look が見えているか
     static func isVisible(for owner: AnyObject) -> Bool {
         self.owner === owner && QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible
-    }
-
-    /// 枠の色を付ける前の見た目。色を付けない設定のときに戻す
-    private static var originalLook: (titlebarTransparent: Bool, background: NSColor)?
-
-    /// 枠の色。FloatPeek と同じく、窓の背景に色を付けてタイトルバーを透かし、画像の周りを色の枠にする。
-    /// 初めて色を付ける前の見た目を覚えておき、色を付けないときはそれに戻す。一度も色を付けていなければ触らない
-    static func applyFrameColor(_ ql: QLPreviewPanel) {
-        let s = AppModel.shared.settings
-        if s.quickLookFrameColored {
-            if originalLook == nil { originalLook = (ql.titlebarAppearsTransparent, ql.backgroundColor) }
-            ql.titlebarAppearsTransparent = true
-            ql.backgroundColor = NSColor(rgba: s.quickLookFrameColor)
-        } else if let originalLook {
-            ql.titlebarAppearsTransparent = originalLook.titlebarTransparent
-            ql.backgroundColor = originalLook.background
-        }
-    }
-
-    /// 設定が変わったとき、開いている Quick Look にもすぐ反映する（パネルと小窓のどちらが出したものでも）
-    static func settingsChanged() {
-        if let owner, isVisible(for: owner) { applyFrameColor(QLPreviewPanel.shared()) }
     }
 
     /// Quick Look が window に重なっていたら、画面の空いている側（左右、足りなければ上下）へずらす。

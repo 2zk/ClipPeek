@@ -81,7 +81,7 @@ extension PanelController {
             guard urls != quickLook.urls else { return }
             quickLook.urls = urls
             ql.reloadData()
-            QuickLookOwnership.applyFrameColor(ql)
+            WindowFrameBorder.install(on: ql)
             return
         }
         quickLook.urls = urls
@@ -103,8 +103,8 @@ extension PanelController {
         ql.orderFront(nil)
         ql.reloadData()
         keepKeyInPanel()
-        // Quick Look は中身を読み込むときに見た目を決め直すので、色は読み込んだ後に付ける（FloatPeek と同じ順）
-        QuickLookOwnership.applyFrameColor(ql)
+        // ほかの窓と同じ色の枠を、読み込んだ中身より手前に付ける（SPEC 4.7）
+        WindowFrameBorder.install(on: ql)
         watchQuickLookFrame(ql)
         keepQuickLookBesidePanel()
         // 開く動きの後に Quick Look が大きさを決め直すことがあるので、少し後にも確かめる

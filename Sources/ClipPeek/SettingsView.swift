@@ -92,28 +92,31 @@ struct SettingsView: View {
     /// 同期の状態が変わったら描き直す
     @State private var syncTick = 0
 
-    /// 保存した色（RGBA）を ColorPicker で選べるようにする。枠に使うので不透明にする
-    private func frameColor(_ kp: WritableKeyPath<AppSettings, RGBA>) -> Binding<Color> {
+    /// 保存した窓の枠の色（RGBA）を ColorPicker で選べるようにする。枠は透かさないので不透明にする
+    private var windowFrameColor: Binding<Color> {
         Binding(get: {
-            let c = model.s[keyPath: kp]
+            let c = model.s.windowFrameColor
             return Color(.sRGB, red: c.r, green: c.g, blue: c.b, opacity: 1)
         }, set: { color in
             guard let c = NSColor(color).usingColorSpace(.sRGB) else { return }
-            model.s[keyPath: kp] = WindowFrameColor.normalized(RGBA(r: c.redComponent, g: c.greenComponent, b: c.blueComponent))
+            model.s.windowFrameColor = WindowFrameColor.normalized(RGBA(r: c.redComponent, g: c.greenComponent, b: c.blueComponent))
         })
     }
 
-    /// 枠の色の設定（オン・オフと色、既定の色に戻すボタン）
-    @ViewBuilder private func frameColorRow(_ title: String, on: WritableKeyPath<AppSettings, Bool>, color: WritableKeyPath<AppSettings, RGBA>) -> some View {
-        Toggle(title, isOn: Binding(get: { model.s[keyPath: on] }, set: { model.s[keyPath: on] = $0 }))
-        if model.s[keyPath: on] {
+    /// 窓の枠の色の設定（オン・オフと色、既定の色に戻すボタン）。どの窓にも同じものを使う
+    @ViewBuilder private var windowFrameRows: some View {
+        Toggle(isOn: $model.s.windowFrameColored) {
+            Text(L("窓の枠に色を付ける", "Color window frames"))
+            Text(L("パネル、エディタ、Quick Look、設定など、ClipPeek の窓に同じ色の枠を付けて、ほかのアプリの窓と見分けやすくします", "Adds the same colored frame to ClipPeek windows, such as the panel, editors, Quick Look, and settings, so they stand out from other apps' windows"))
+        }
+        if model.s.windowFrameColored {
             LabeledContent(L("枠の色", "Frame color")) {
                 HStack {
-                    SwiftUI.ColorPicker("", selection: frameColor(color), supportsOpacity: false)
+                    SwiftUI.ColorPicker("", selection: windowFrameColor, supportsOpacity: false)
                         .labelsHidden()
-                        .accessibilityLabel(L("\(title)の色", "\(title) color"))
-                    Button(L("既定の色に戻す", "Reset to default")) { model.s[keyPath: color] = WindowFrameColor.defaultColor }
-                        .disabled(model.s[keyPath: color] == WindowFrameColor.defaultColor)
+                        .accessibilityLabel(L("窓の枠の色", "Window frame color"))
+                    Button(L("既定の色に戻す", "Reset to default")) { model.s.windowFrameColor = WindowFrameColor.defaultColor }
+                        .disabled(model.s.windowFrameColor == WindowFrameColor.defaultColor)
                 }
             }
         }
@@ -200,6 +203,7 @@ struct SettingsView: View {
                     }
                 }
                 ChoicePicker(L("外観", "Appearance"), selection: $model.s.appearance)
+                windowFrameRows
                 Toggle(L("メニューバーにアイコンを表示", "Show icon in menu bar"), isOn: $model.s.showMenuBarIcon)
                 if !model.s.showMenuBarIcon {
                     Note(L("アイコンで知らせていたこと（記録しなかったことなど）は、macOS の通知と、パネルの上部の表示で知らせます。設定はパネルの「…」メニュー（⌘J）から開けます。", "Notices normally shown by the icon (such as skipped items) appear as macOS notifications and at the top of the panel. You can open settings from the panel's “…” menu (⌘J)."))
@@ -534,8 +538,6 @@ struct SettingsView: View {
                 When there is text in the search field, use ⇧⌘Delete. Pressing Delete on its own always asks first, regardless of the setting above.
                 """))
                 ChoicePicker(L("フォルダタブで画像をダブルクリックしたとき", "Double-clicking an image in a folder tab"), selection: $model.s.folderImageDoubleClick)
-                frameColorRow(L("Quick Look（Space）の窓の枠に色を付ける", "Color the Quick Look (Space) window frame"), on: \.quickLookFrameColored, color: \.quickLookFrameColor)
-                Note(L("フォルダタブのほか、画像とファイルの履歴を Space で見るときにも使います。", "Also used when you preview image and file history with Space."))
                 Note(L("登録したフォルダは、パネルに表示名のタブとして並びます（並び順は「タブ」で変えられます）。外してもフォルダの中身は変わりません。固定（⌘L）したパネルに Finder からフォルダをドラッグしても登録できます。", "Registered folders appear in the panel as tabs with their display names (change the order under Tabs). Removing a folder doesn't change its contents. You can also add a folder by dragging it from Finder onto the panel while it’s kept open (⌘L)."))
             }
     }
@@ -599,7 +601,6 @@ struct SettingsView: View {
                 ChoicePicker(L("文字読み取りの改行", "Line breaks in recognized text"), selection: $model.s.screenshot.ocrLineBreaks)
                 Note(L("画面の文字の読み取り、画像の「文字をコピー」、画像タブの文字検索に使います。日本語と英語は、どの設定でも読み、混ざっていても判定します。読み取りは Mac の中だけで行います。", "Used for capturing text from the screen, “Copy Text” on images, and text search in the Images tab. Japanese and English are recognized with any setting, even when mixed. Recognition happens only on your Mac."))
                 ChoicePicker(L("画面の色を取るときの形式", "Color picker format"), selection: $model.s.screenshot.colorPickFormat)
-                frameColorRow(L("注釈エディタの窓の枠に色を付ける", "Color the annotation editor window frame"), on: \.annotationFrameColored, color: \.annotationFrameColor)
             }
     }
 

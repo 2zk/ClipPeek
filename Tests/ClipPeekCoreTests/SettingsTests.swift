@@ -36,7 +36,7 @@ final class SettingsRoundTripTests: XCTestCase {
         shot["delaySeconds"] = ScreenshotSettings.delayChoices.first { $0 != AppSettings().screenshot.delaySeconds }!
         changed["screenshot"] = shot
         // 窓の枠の色は、範囲外の値を既定の色に戻し、不透明にするので、範囲内の別の色にする
-        for key in ["quickLookFrameColor", "annotationFrameColor"] {
+        for key in ["windowFrameColor", "quickLookFrameColor", "annotationFrameColor"] {
             changed[key] = ["r": 0.25, "g": 0.5, "b": 0.75, "a": 1.0]
         }
         let decoded = try JSONDecoder().decode(AppSettings.self, from: JSONSerialization.data(withJSONObject: changed))
@@ -65,27 +65,113 @@ final class SettingsRoundTripTests: XCTestCase {
         XCTAssertEqual(s.draftUnfinishedLimit, 10)
         XCTAssertEqual(s.draftPastedLimit, 5)
         XCTAssertEqual(s.draftPastedDays, 7)
-        // 窓の枠の色は、既定でオン・FloatPeek と同じオレンジ
-        XCTAssertTrue(s.quickLookFrameColored)
-        XCTAssertTrue(s.annotationFrameColored)
-        XCTAssertEqual(s.quickLookFrameColor.hex, "#FF9500")
-        XCTAssertEqual(s.annotationFrameColor, WindowFrameColor.defaultColor)
+        // 窓の枠の色は、既定では付けない。付けるときの初めの色は、FloatPeek と同じオレンジ
+        XCTAssertFalse(s.windowFrameColored)
+        XCTAssertEqual(s.windowFrameColor.hex, "#FF9500")
     }
 
     func testWindowFrameColorPersistsAndNormalizes() throws {
         var s = AppSettings()
-        s.quickLookFrameColored = false
-        s.annotationFrameColor = RGBA(r: 0, g: 0.5, b: 1)
+        s.windowFrameColored = true
+        s.windowFrameColor = blue
         let back = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(s))
-        // オフにしたことと選んだ色が、読み直しても残る
-        XCTAssertFalse(back.quickLookFrameColored)
-        XCTAssertEqual(back.annotationFrameColor, RGBA(r: 0, g: 0.5, b: 1))
+        // オンにしたことと選んだ色が、読み直しても残る
+        XCTAssertEqual(back, s)
+        XCTAssertTrue(back.windowFrameColored)
+        XCTAssertEqual(back.windowFrameColor, blue)
         // 範囲外の値は既定の色に戻し、透明度は付けない
         XCTAssertEqual(WindowFrameColor.normalized(RGBA(r: 2, g: 0, b: 0)), WindowFrameColor.defaultColor)
         XCTAssertEqual(WindowFrameColor.normalized(RGBA(r: .nan, g: 0, b: 0)), WindowFrameColor.defaultColor)
         XCTAssertEqual(WindowFrameColor.normalized(RGBA(r: 0.2, g: 0.3, b: 0.4, a: 0.5)).a, 1)
-        let json = #"{"annotationFrameColor":{"r":-1,"g":0,"b":0}}"#
-        XCTAssertEqual(try JSONDecoder().decode(AppSettings.self, from: Data(json.utf8)).annotationFrameColor, WindowFrameColor.defaultColor)
+        XCTAssertEqual(try decodeSettings(#"{"windowFrameColor":{"r":-1,"g":0,"b":0}}"#).windowFrameColor, WindowFrameColor.defaultColor)
+    }
+
+    // MARK: 窓ごとに分かれていた枠の設定（0.11 まで）の引き継ぎ
+
+    private let blue = RGBA(r: 0, g: 0.5, b: 1)
+    private let green = RGBA(r: 0, g: 0.75, b: 0.25)
+
+    private func decodeSettings(_ json: String) throws -> AppSettings {
+        try JSONDecoder().decode(AppSettings.self, from: Data(json.utf8))
+    }
+
+    private func migrated(_ quickLook: (Bool, RGBA), _ annotation: (Bool, RGBA)) -> (colored: Bool, color: RGBA) {
+        WindowFrameColor.migrated(quickLook: (quickLook.0, quickLook.1), annotation: (annotation.0, annotation.1))
+    }
+
+    /// 色を選んで使っていたときだけオンにする。触っていない（既定のオン・オレンジのまま）なら、新しい既定のオフにする
+    func testWindowFrameMigrationTurnsOnOnlyWithChosenColor() {
+        let orange = WindowFrameColor.defaultColor
+        XCTAssertFalse(migrated((true, orange), (true, orange)).colored)
+        XCTAssertTrue(migrated((true, blue), (true, orange)).colored)
+        XCTAssertTrue(migrated((true, orange), (true, green)).colored)
+        // 片方でもオフにしていれば、オフのまま引き継ぐ
+        XCTAssertFalse(migrated((false, orange), (true, blue)).colored)
+        XCTAssertFalse(migrated((true, blue), (false, orange)).colored)
+        XCTAssertFalse(migrated((false, blue), (false, green)).colored)
+    }
+
+    /// 色は、枠を出していた窓の、既定から変えたものを使う
+    func testWindowFrameMigrationPrefersCustomizedColor() {
+        let orange = WindowFrameColor.defaultColor
+        XCTAssertEqual(migrated((true, orange), (true, orange)).color, orange)
+        XCTAssertEqual(migrated((true, blue), (true, orange)).color, blue)
+        XCTAssertEqual(migrated((true, orange), (true, green)).color, green)
+        XCTAssertEqual(migrated((true, blue), (true, green)).color, blue)
+        XCTAssertEqual(migrated((false, blue), (true, green)).color, green)
+        // どちらもオフでも、選んでいた色は残す
+        XCTAssertEqual(migrated((false, orange), (false, green)).color, green)
+        // 読めない値は、選んだ色とみなさない
+        XCTAssertEqual(migrated((true, RGBA(r: 2, g: 0, b: 0)), (true, green)).color, green)
+    }
+
+    /// 古い版が保存した設定（共通の設定がないもの）と、古い版で書き出したファイルから引き継ぐ
+    func testWindowFrameMigratesFromOldData() throws {
+        let old = #"{"quickLookFrameColored":true,"annotationFrameColored":true,"annotationFrameColor":{"r":0,"g":0.5,"b":1,"a":1}}"#
+        let s = try decodeSettings(old)
+        XCTAssertTrue(s.windowFrameColored)
+        XCTAssertEqual(s.windowFrameColor, blue)
+
+        var file = try XCTUnwrap(JSONSerialization.jsonObject(with: SettingsTransfer.export(AppSettings())) as? [String: Any])
+        var settings = try XCTUnwrap(file["settings"] as? [String: Any])
+        for key in ["windowFrameColored", "windowFrameColor"] { XCTAssertNotNil(settings.removeValue(forKey: key)) }
+        for key in ["quickLookFrameColored", "annotationFrameColored"] { settings[key] = true }
+        settings["quickLookFrameColor"] = ["r": 0, "g": 0.5, "b": 1, "a": 1]
+        file["settings"] = settings
+        let imported = try SettingsTransfer.importing(JSONSerialization.data(withJSONObject: file), keepingStateOf: AppSettings())
+        XCTAssertTrue(imported.windowFrameColored)
+        XCTAssertEqual(imported.windowFrameColor, blue)
+    }
+
+    /// 共通の設定があれば、古い設定が食い違っていても使わない
+    func testWindowFrameSettingWinsOverOldOnes() throws {
+        let s = try decodeSettings(#"{"windowFrameColored":true,"windowFrameColor":{"r":0,"g":0.5,"b":1,"a":1},"quickLookFrameColored":false,"annotationFrameColor":{"r":0,"g":0.75,"b":0.25,"a":1}}"#)
+        XCTAssertTrue(s.windowFrameColored)
+        XCTAssertEqual(s.windowFrameColor, blue)
+        XCTAssertTrue(s.quickLookFrameColored)
+        XCTAssertEqual(s.annotationFrameColor, blue)
+    }
+
+    /// 古い版に戻しても選んだものが残るよう、古い設定にも同じ値を書く
+    func testWindowFrameWritesOldKeysForOlderVersions() throws {
+        var s = AppSettings()
+        s.windowFrameColored = true
+        s.windowFrameColor = green
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(s)) as? [String: Any])
+        for key in ["quickLookFrameColored", "annotationFrameColored"] { XCTAssertEqual(json[key] as? Bool, true, key) }
+        for key in ["quickLookFrameColor", "annotationFrameColor"] { XCTAssertEqual((json[key] as? [String: Any])?["g"] as? Double, 0.75, key) }
+        // 古い版が保存すると共通の設定は消える。もう一度上げても、同じものに戻る
+        for key in ["windowFrameColored", "windowFrameColor"] { json.removeValue(forKey: key) }
+        XCTAssertEqual(try JSONDecoder().decode(AppSettings.self, from: JSONSerialization.data(withJSONObject: json)), s)
+    }
+
+    func testWindowFrameLook() {
+        let look = WindowFrameColor.look(colored: true, color: blue, fullScreen: false, osMajorVersion: 26)
+        XCTAssertEqual(look, WindowFrameLook(color: blue, width: 4, innerCornerRadius: 12))
+        XCTAssertEqual(WindowFrameColor.look(colored: true, color: blue, fullScreen: false, osMajorVersion: 15)?.innerCornerRadius, 6)
+        // オフのときと、窓の縁がないフルスクリーンでは出さない
+        XCTAssertNil(WindowFrameColor.look(colored: false, color: blue, fullScreen: false, osMajorVersion: 26))
+        XCTAssertNil(WindowFrameColor.look(colored: true, color: blue, fullScreen: true, osMajorVersion: 26))
     }
 
     func testTemporaryModeSettingDecodes() throws {

@@ -176,7 +176,6 @@ final class PanelController: NSObject {
 
     /// 設定でフォルダやタブを足す・外す・並べ替える・隠す・名前を変えると、表示中のタブにも反映する
     @objc func settingsChanged() {
-        QuickLookOwnership.settingsChanged()
         let folders = model.settings.folders
         let tabs = PanelTab.all.map { $0.key + "\u{1}" + $0.title }
         let thumbSize = model.settings.folderThumbnailSize
@@ -237,6 +236,7 @@ final class PanelController: NSObject {
         content.state = .active
         content.onDropFolders = { [weak self] urls in self?.registerDroppedFolders(urls) ?? false }
         window.contentView = content
+        WindowFrameBorder.install(on: window)
 
         rebuildTabs()
         tabBar.onSelect = { [weak self] i in self?.tabClicked(i) }

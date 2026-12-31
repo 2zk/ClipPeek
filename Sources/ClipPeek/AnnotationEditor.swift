@@ -36,9 +36,6 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     private var saveState = AnnotationSaveState(opened: AnnotationDocument(baseSize: .zero), isKept: true)
     private var lastOutput: (png: Data, image: CGImage)?
     private var escArmed = false
-    /// 道具や画像を載せる面。枠の色を付けるときは、窓の背景（枠の色）が周りに見えるよう内側に寄せる（SPEC 9 章）
-    private let content = NSVisualEffectView()
-    private var frameInsets: [NSLayoutConstraint] = []
 
     private(set) var tool: AnnotationTool = .arrow
     private(set) var color: RGBA = AnnotationPalette.colors[0]
@@ -58,36 +55,6 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
 
     // MARK: - 組み立て
 
-    /// 枠の色（SPEC 9 章）。色を付けるときは、窓の背景を枠の色にして、中身を枠の太さだけ内側に寄せる
-    private func applyFrameColor() {
-        let s = model.settings
-        let width = s.annotationFrameColored ? CGFloat(WindowFrameColor.annotationBorderWidth) : 0
-        window.backgroundColor = s.annotationFrameColored ? NSColor(rgba: s.annotationFrameColor) : .windowBackgroundColor
-        frameInsets.forEach { $0.constant = width }
-        // 窓の角の丸みに合わせ、内側の面の角も丸める（枠の太さが角でも同じに見えるように）。
-        // 窓の後ろを透かす面は layer の角丸では切れないことがあるので、マスク画像で切る
-        content.maskImage = width > 0 ? Self.roundedMask(radius: Self.innerCornerRadius) : nil
-    }
-
-    /// 内側の面の角の丸み。macOS 26 以降は窓の角が大きく丸いので、それに合わせる
-    private static var innerCornerRadius: CGFloat {
-        let outer: CGFloat = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 ? 16 : 10
-        return max(0, outer - CGFloat(WindowFrameColor.annotationBorderWidth))
-    }
-
-    /// 角を丸めた四角のマスク。真ん中を伸ばして、どの大きさの面にも使う
-    private static func roundedMask(radius: CGFloat) -> NSImage {
-        let side = radius * 2 + 1
-        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
-            NSColor.black.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-            return true
-        }
-        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
-        image.resizingMode = .stretch
-        return image
-    }
-
     private func build() {
         window.title = L("注釈エディタ", "Annotation Editor")
         window.titlebarAppearsTransparent = true
@@ -102,24 +69,11 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         window.standardWindowButton(.miniaturizeButton)?.isHidden = true
         window.standardWindowButton(.zoomButton)?.isHidden = true
 
+        let content = NSVisualEffectView()
         content.material = .windowBackground
         content.state = .active
-        content.translatesAutoresizingMaskIntoConstraints = false
-        // 窓の背景が枠の色になる。中身の面はその内側に置く
-        let base = NSView()
-        window.contentView = base
-        base.addSubview(content)
-        frameInsets = [
-            content.topAnchor.constraint(equalTo: base.topAnchor),
-            content.leadingAnchor.constraint(equalTo: base.leadingAnchor),
-            base.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            base.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-        ]
-        NSLayoutConstraint.activate(frameInsets)
-        applyFrameColor()
-        NotificationCenter.default.observeOnMain(.settingsChanged) { [weak self] _ in
-            self?.applyFrameColor()
-        }
+        window.contentView = content
+        WindowFrameBorder.install(on: window)
 
         // 道具
         let tools = AnnotationTool.allCases

@@ -98,12 +98,22 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// 注釈エディタで最後に使った色と太さ（SPEC 9.1）
     public var annotationColor: RGBA = AnnotationPalette.colors[0]
     public var annotationWidth: StrokeWidth = .medium
-    /// Quick Look（フォルダタブの Space）と注釈エディタの窓の枠の色（SPEC 6.4、9 章）。
-    /// ほかのアプリの窓と見分けられるよう、既定は FloatPeek と同じオレンジで色を付ける
-    public var quickLookFrameColored = true
-    public var quickLookFrameColor: RGBA = WindowFrameColor.defaultColor
-    public var annotationFrameColored = true
-    public var annotationFrameColor: RGBA = WindowFrameColor.defaultColor
+    /// ClipPeek の窓の枠の色（SPEC 4.7）。既定では付けない。付けるときの初めの色は、FloatPeek と同じオレンジ
+    public var windowFrameColored = false { didSet { mirrorWindowFrameToLegacyKeys() } }
+    public var windowFrameColor: RGBA = WindowFrameColor.defaultColor { didSet { mirrorWindowFrameToLegacyKeys() } }
+    /// 0.11 までの、窓ごとに分かれていた設定。古い版に戻しても選んだものが残るよう、共通の設定と同じ値を書き続ける。
+    /// 読むのは、共通の設定がない保存データのときだけ
+    public private(set) var quickLookFrameColored = false
+    public private(set) var quickLookFrameColor: RGBA = WindowFrameColor.defaultColor
+    public private(set) var annotationFrameColored = false
+    public private(set) var annotationFrameColor: RGBA = WindowFrameColor.defaultColor
+
+    private mutating func mirrorWindowFrameToLegacyKeys() {
+        quickLookFrameColored = windowFrameColored
+        quickLookFrameColor = windowFrameColor
+        annotationFrameColored = windowFrameColored
+        annotationFrameColor = windowFrameColor
+    }
 
     // 履歴
     public var recordPlainText = true
@@ -228,10 +238,12 @@ public struct AppSettings: Codable, Equatable, Sendable {
         snippetDateFormat = c.value(.snippetDateFormat, or: snippetDateFormat)
         snippetSyncFolder = c.value(.snippetSyncFolder, or: snippetSyncFolder)
         annotationWidth = c.value(.annotationWidth, or: annotationWidth)
-        quickLookFrameColored = c.value(.quickLookFrameColored, or: quickLookFrameColored)
-        quickLookFrameColor = WindowFrameColor.normalized(c.value(.quickLookFrameColor, or: quickLookFrameColor))
-        annotationFrameColored = c.value(.annotationFrameColored, or: annotationFrameColored)
-        annotationFrameColor = WindowFrameColor.normalized(c.value(.annotationFrameColor, or: annotationFrameColor))
+        let oldFrame = WindowFrameColor.migrated(
+            quickLook: (c.value(.quickLookFrameColored, or: true), c.value(.quickLookFrameColor, or: WindowFrameColor.defaultColor)),
+            annotation: (c.value(.annotationFrameColored, or: true), c.value(.annotationFrameColor, or: WindowFrameColor.defaultColor)))
+        windowFrameColored = c.value(.windowFrameColored, or: oldFrame.colored)
+        windowFrameColor = WindowFrameColor.normalized(c.value(.windowFrameColor, or: oldFrame.color))
+        mirrorWindowFrameToLegacyKeys() // init の中の代入では didSet は呼ばれない
         linkPreview = c.value(.linkPreview, or: linkPreview)
         recordPlainText = c.value(.recordPlainText, or: recordPlainText)
         recordRTF = c.value(.recordRTF, or: recordRTF)
@@ -383,12 +395,40 @@ public enum PathFormat: String, Codable, CaseIterable, Sendable {
     }
 }
 
-/// 窓の枠の色（SPEC 6.4、9 章）
+/// 窓の枠の見た目
+public struct WindowFrameLook: Equatable, Sendable {
+    public var color: RGBA
+    /// 太さ（pt）
+    public var width: Double
+    /// 枠の内側の角の丸み（pt）
+    public var innerCornerRadius: Double
+}
+
+/// 窓の枠の色（SPEC 4.7）
 public enum WindowFrameColor {
     /// FloatPeek の Quick Look と同じオレンジ（#FF9500）
     public static let defaultColor = RGBA(r: 1, g: 149.0 / 255, b: 0)
-    /// 注釈エディタの枠の太さ（pt）
-    public static let annotationBorderWidth: Double = 4
+    /// 枠の太さ（pt）
+    public static let borderWidth: Double = 4
+
+    /// 枠の見た目。出さないとき（オフ、フルスクリーン）は nil
+    public static func look(colored: Bool, color: RGBA, fullScreen: Bool, osMajorVersion: Int) -> WindowFrameLook? {
+        guard colored, !fullScreen else { return nil }
+        // 窓の角の丸みに合わせ、枠の太さが角でも同じに見えるようにする。macOS 26 以降は窓の角が大きく丸い
+        let outer: Double = osMajorVersion >= 26 ? 16 : 10
+        return WindowFrameLook(color: normalized(color), width: borderWidth, innerCornerRadius: outer - borderWidth)
+    }
+
+    /// 0.11 までの、窓ごとの 2 つの設定（オン・オフと色）から、共通の設定を決める。
+    /// 0.11 までは既定がオンで、触っていなくても「オン・オレンジ」と保存されている。色を選んで使っていたときだけオンにし、
+    /// 触っていないときと、片方でもオフにしていたときは、オフにする。色は、枠を出していた窓の、既定から変えたものを使う
+    public static func migrated(quickLook: (colored: Bool, color: RGBA), annotation: (colored: Bool, color: RGBA)) -> (colored: Bool, color: RGBA) {
+        let both = [quickLook, annotation]
+        let shown = both.filter(\.colored)
+        let colors = (shown.isEmpty ? both : shown).map { normalized($0.color) }
+        let chosen = colors.first { $0 != defaultColor }
+        return (shown.count == both.count && chosen != nil, chosen ?? defaultColor)
+    }
 
     /// 読めない値（範囲外や数でないもの）は既定の色に戻す。枠は透かさないので、不透明にする
     public static func normalized(_ c: RGBA) -> RGBA {

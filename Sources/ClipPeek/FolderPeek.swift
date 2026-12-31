@@ -92,6 +92,7 @@ final class FolderPeekController: NSObject {
         root.state = .active
         root.onLayout = { [weak self] in self?.fitToWidth() }
         window.contentView = root
+        WindowFrameBorder.install(on: window)
 
         layout.minimumLineSpacing = 4
         layout.sectionInset = NSEdgeInsets(top: 0, left: FolderPeekLogic.sideInset, bottom: 6, right: FolderPeekLogic.sideInset)
@@ -581,7 +582,7 @@ final class FolderPeekController: NSObject {
         quickLook.urls = urls
         if quickLookVisible {
             ql.reloadData()
-            QuickLookOwnership.applyFrameColor(ql)
+            WindowFrameBorder.install(on: ql)
             return
         }
         quickLook.onKey = { [weak self] in self?.handleKey($0) ?? false }
@@ -605,7 +606,7 @@ final class FolderPeekController: NSObject {
         ql.reloadData()
         watchQuickLook(ql)
         takeKeyBack()
-        QuickLookOwnership.applyFrameColor(ql)
+        WindowFrameBorder.install(on: ql)
         placeQuickLook()
         // 開く動きの後に Quick Look が大きさを決め直すことがある
         DispatchQueue.main.async { [weak self] in self?.placeQuickLook() }

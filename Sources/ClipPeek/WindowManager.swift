@@ -136,6 +136,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
                 w.center()
             }
         }
+        WindowFrameBorder.install(on: w)
         w.makeKeyAndOrderFront(nil)
     }
 

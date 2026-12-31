@@ -69,6 +69,7 @@ final class EditorController: NSObject {
         content.material = .windowBackground
         content.state = .active
         window.contentView = content
+        WindowFrameBorder.install(on: window)
 
         targetButton.bezelStyle = .inline
         targetButton.target = self
