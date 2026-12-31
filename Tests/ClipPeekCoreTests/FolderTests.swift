@@ -79,4 +79,16 @@ final class FolderTests: XCTestCase {
         XCTAssertFalse(f.covers(directory: "/tmp/素材2/a"))
         XCTAssertFalse(f.covers(directory: "/tmp"))
     }
+
+    /// すべてのタブからの検索で名前を変えたとき、一覧から外れるかは、ファイルのあるフォルダの設定で決まる
+    func testHidesRenamedFileByItsOwnFolder() {
+        let images = RegisteredFolder(name: "A", path: "/a")
+        let documents = RegisteredFolder(name: "B", path: "/b", showDocuments: true)
+        XCTAssertTrue(RegisteredFolder.hidesFile(named: "x.txt", directory: "/a", in: [images, documents]))
+        XCTAssertFalse(RegisteredFolder.hidesFile(named: "x.txt", directory: "/b", in: [images, documents]))
+        XCTAssertFalse(RegisteredFolder.hidesFile(named: "x.txt", directory: "/c", in: [images, documents]))
+        // 同じ場所を出すフォルダが 2 つあれば、どちらかに出る限り外れない
+        let parent = RegisteredFolder(name: "C", path: "/", showDocuments: true, includeSubfolders: true)
+        XCTAssertFalse(RegisteredFolder.hidesFile(named: "x.txt", directory: "/a", in: [images, parent]))
+    }
 }

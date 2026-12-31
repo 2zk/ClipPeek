@@ -49,6 +49,8 @@ nonisolated extension Notification.Name {
     static let linkPreviewUpdated = Notification.Name("ClipPeekLinkPreviewUpdated")
     /// スニペットが変わった（編集の窓・パネルからの登録・同期のどれでも）
     static let snippetsChanged = Notification.Name("ClipPeekSnippetsChanged")
+    /// 最後に操作していたのがエディタかどうかが変わった
+    static let editorFocusChanged = Notification.Name("ClipPeekEditorFocusChanged")
     static let snippetSyncStatusChanged = Notification.Name("ClipPeekSnippetSyncStatusChanged")
     static let globalShortcutsRegistered = Notification.Name("ClipPeekGlobalShortcutsRegistered")
     /// ショートカットの記録を終え、止めていたショートカットを登録し直した

@@ -42,8 +42,21 @@ scripts/make-icon.sh             # アイコン（Resources/AppIcon.svg）を変
 
 - 判定は今までどおり `ClipPeekCore` に置き、そちらで試験します。
 - 保存先は一時フォルダ、クリップボードは `NSPasteboard.withUniqueName()`、設定は値そのものを渡します。`AppModel.shared` などの `.shared` は使いません。
-- 守れていない試験は `TestSafetyTests` が見つけます。`AppModel.shared` と `ClipboardMonitor.shared` に届くと、その場で試験全体が止まります（`TestRun.swift`。debug だけに入り、配布版には入りません）。
+- 守れていない試験は `TestSafetyTests` が見つけます。`AppModel.shared`、`ClipboardMonitor.shared`、`PasteService.shared` に届くと、その場で試験全体が止まります（`TestRun.swift`。debug だけに入り、配布版には入りません）。
 - 表示の文言を期待値にしません（Mac の言語で変わるため）。
+
+## 公開前の通しの確認
+
+コピーしてから貼るまでを続けて確かめる自動の試験はないので、公開の前に ClipPeek Dev で一通り動かします（手順は [CLAUDE.md](../CLAUDE.md)）。
+
+1. 文字、書式付きの文字、画像、ファイルをコピーすると、それぞれのタブに出る
+2. Return で貼れる。⇧Return では書式が外れる。複数を選ぶとつながって貼られる。⌘C でコピーできる
+3. スニペットを、入力欄を埋めて貼れる
+4. 固定して貼れる。エディタを使った直後は、エディタに入る
+5. 撮影して塗りつぶし、コピーすると、塗りつぶした後の画像が履歴とクリップボードに入る
+6. 画像の QR コードを読み取れる
+7. フォルダタブで Quick Look を開ける。ゴミ箱に入れて ⌘Z で戻せる
+8. 終了して起動し直しても、履歴とスニペットが残っている
 
 ## 署名と許可
 

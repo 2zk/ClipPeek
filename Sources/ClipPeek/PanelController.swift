@@ -134,6 +134,8 @@ final class PanelController: NSObject {
         NotificationCenter.default.addObserver(self, selector: #selector(statusChanged), name: .statusChanged, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged), name: .settingsChanged, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(folderListLoaded), name: .folderListLoaded, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(snippetsChanged), name: .snippetsChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(editorFocusChanged), name: .editorFocusChanged, object: nil)
         // 「コントラストを上げる」などを切り替えたら、色を合わせ直す（SPEC 13.2）
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(displayOptionsChanged),
                                                           name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
@@ -152,6 +154,25 @@ final class PanelController: NSObject {
     var knownFolders: [RegisteredFolder] = []
     var knownTabs: [String] = []
     var knownThumbSize: ThumbnailSize?
+    var knownDisplay: PanelDisplaySettings?
+
+    /// 出したまま（固定中など）スニペットを編集・同期しても、古い中身を見せたり貼ったりしない（SPEC 4.3）
+    @objc func snippetsChanged() {
+        guard window.isVisible, showsSnippetTab || searchAll else { return }
+        // 編集の画面では 1 文字ごとに届くので、少しまとめる
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(reloadForSnippets), object: nil)
+        perform(#selector(reloadForSnippets), with: nil, afterDelay: 0.2)
+    }
+
+    @objc private func reloadForSnippets() {
+        guard window.isVisible, showsSnippetTab || searchAll else { return }
+        reload(selectFirst: false)
+    }
+
+    /// 固定中は、直前に使っていたのがエディタかどうかで入れ先が変わるので、足元の案内を合わせる（SPEC 4.3）
+    @objc func editorFocusChanged() {
+        if fixed, window.isVisible { updateFooter() }
+    }
 
     /// 設定でフォルダやタブを足す・外す・並べ替える・隠す・名前を変えると、表示中のタブにも反映する
     @objc func settingsChanged() {
@@ -167,7 +188,13 @@ final class PanelController: NSObject {
             knownThumbSize = thumbSize
             if window.isVisible, gridActive { updateGridVisibility(); grid.reloadData(); syncGridSelection() }
         }
-        guard folders != knownFolders || tabs != knownTabs else { return }
+        let display = PanelDisplaySettings(model.settings)
+        let displayChanged = knownDisplay != nil && display != knownDisplay
+        knownDisplay = display
+        guard folders != knownFolders || tabs != knownTabs else {
+            if displayChanged, window.isVisible { reload(selectFirst: false) }
+            return
+        }
         knownFolders = folders
         knownTabs = tabs
         guard window.isVisible else { return }
@@ -175,7 +202,7 @@ final class PanelController: NSObject {
             select(tab: PanelTab.fallback)
         } else {
             rebuildTabs()
-            if tab.registeredFolder != nil { reload(selectFirst: false) }
+            if displayChanged || tab.registeredFolder != nil { reload(selectFirst: false) }
         }
     }
 
@@ -485,13 +512,18 @@ final class PanelController: NSObject {
 
     /// パネルを開く。tab が nil のときは設定に従う（前回のタブ / 常にテキスト）。
     func show(tab requested: PanelTab? = nil, insertMode: Bool = false, snippetFolder: UUID? = nil) {
+        if knownDisplay == nil { knownDisplay = PanelDisplaySettings(model.settings) }
         if fixed, window.isVisible || fixedHiding != nil {
             fixedHiding = nil
+            var reloaded = false
             // 固定中は、新しいパネルを開かず、固定ウィンドウを前に出して検索欄にフォーカスを移す
             if let requested {
                 if PanelTab.all.contains(requested) {
+                    // 読み直すときに、入れ先に合わせた行を出す
+                    self.insertMode = insertMode
                     snippetFolderFilter = snippetFolder
                     select(tab: requested)
+                    reloaded = true
                 } else {
                     HUD.shared.show(requested.hiddenNotice)
                 }
@@ -499,7 +531,7 @@ final class PanelController: NSObject {
             // エディタから開いたときは、固定中でもエディタへ入れる（貼り付け先を取り違えない）
             let modeChanged = self.insertMode != insertMode
             self.insertMode = insertMode
-            if requested == nil, modeChanged { reload(selectFirst: true) }
+            if modeChanged, !reloaded { reload(selectFirst: true) }
             updateModeLabel()
             window.makeKeyAndOrderFront(nil)
             window.makeFirstResponder(searchField)

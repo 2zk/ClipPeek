@@ -171,9 +171,9 @@ enum ScreenshotOutput {
             return
         }
         let change = ClipboardMonitor.shared.writeOwnImage(png)
-        let id = AppModel.shared.add(.image(png: png, width: small.width, height: small.height,
-                                            sourceBundleID: Bundle.main.bundleIdentifier, sourceAppName: ClipItem.ownSourceName),
-                                     imageData: png, changeCount: change)
+        let id = AppModel.shared.recordOwnImage(.image(png: png, width: small.width, height: small.height,
+                                                       sourceBundleID: Bundle.main.bundleIdentifier, sourceAppName: ClipItem.ownSourceName),
+                                                data: png, changeCount: change)
         // 後で元の画像を塗りつぶしたときに、縮めたほうも作り直せるように
         AppModel.shared.noteShrunkCopy(itemID: id, source: ClipItem.imageHash(data), hash: ClipItem.imageHash(png))
         HUD.shared.show(L("見た目の大きさ（\(small.width)×\(small.height)）でコピーしました", "Copied at on-screen size (\(small.width)×\(small.height))"))

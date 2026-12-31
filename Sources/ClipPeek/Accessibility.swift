@@ -115,7 +115,11 @@ final class FocusTracker {
     private(set) var lastExternalApp: NSRunningApplication?
     /// 最後に操作していたのが ClipPeek のエディタか（固定ウィンドウで選んだものを、エディタに入れるため。SPEC 4.3）。
     /// エディタは ClipPeek を手前のアプリにしないので、ほかのアプリのクリックや切り替えで外す
-    private(set) var editorHadFocus = false
+    private(set) var editorHadFocus = false {
+        didSet {
+            if editorHadFocus != oldValue { NotificationCenter.default.post(name: .editorFocusChanged, object: nil) }
+        }
+    }
     private var mouseMonitor: Any?
 
     func noteEditorFocus() { editorHadFocus = true }

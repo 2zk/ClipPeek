@@ -56,10 +56,10 @@ extension PanelController {
         case (kVK_Tab, [.control, .shift]): cycleTab(-1); return true
         case (kVK_Return, []), (kVK_ANSI_KeypadEnter, []): activate(.normal); return true
         case (kVK_Return, [.shift]), (kVK_ANSI_KeypadEnter, [.shift]):
-            perform(insertMode ? .plain : model.settings.shiftReturn); return true
+            perform(insertsIntoEditor ? .plain : model.settings.shiftReturn); return true
         case (kVK_Return, [.option]), (kVK_ANSI_KeypadEnter, [.option]):
             // エディタに入れるときは、順番に貼るを使えない（SPEC 4.6）
-            if !insertMode { perform(model.settings.optionReturn) }
+            if !insertsIntoEditor { perform(model.settings.optionReturn) }
             return true
         case (kVK_Return, [.control]), (kVK_ANSI_KeypadEnter, [.control]): showContextMenuForSelection(); return true
         case (kVK_Escape, []):
@@ -77,8 +77,12 @@ extension PanelController {
             }
             return true
         case (kVK_Space, []) where searchEmpty:
-            togglePreview(); return true
-        case (kVK_ANSI_Y, [.command]): togglePreview(); return true
+            // 押しっぱなしで、開け閉めを繰り返さない
+            if !e.isARepeat { togglePreview() }
+            return true
+        case (kVK_ANSI_Y, [.command]):
+            if !e.isARepeat { togglePreview() }
+            return true
         case (kVK_ANSI_C, [.command]):
             if let editor = window.firstResponder as? NSTextView, editor.selectedRange().length > 0 { return false }
             copySelection(); return true

@@ -11,7 +11,12 @@ enum PasteMode {
 }
 
 final class PasteService {
-    static let shared = PasteService()
+    static let shared: PasteService = {
+        #if DEBUG
+        TestRun.forbid("PasteService.shared")
+        #endif
+        return PasteService()
+    }()
     private var model: AppModel { .shared }
 
     /// 貼り付けの流れ（書く、⌘V を送る、戻す）は ClipPeekCore の PasteFlow が受け持つ
@@ -291,13 +296,15 @@ enum ItemWriter {
 
     /// 画像を元の形式のまま渡す。TIFF（古いアプリ向け）は、小さい画像だけ作る
     /// （大きな JPEG などを TIFF にすると、何百 MB にもなり、貼るたびに止まるため）
-    static func setImage(_ data: Data, fileExtension ext: String, on p: NSPasteboardItem) {
+    /// withTIFF: ドラッグでは付けない（選んだ数だけ一度に作ることになり、始めるときに止まるため）
+    static func setImage(_ data: Data, fileExtension ext: String, on p: NSPasteboardItem, withTIFF: Bool = true) {
         if data.isPNG {
             p.setData(data, forType: .png)
-        } else if let type = UTType(filenameExtension: ext), type.conforms(to: .image) {
+        } else if let type = ImageCodec.typeIdentifier(of: data).flatMap({ UTType($0) }) ?? UTType(filenameExtension: ext), type.conforms(to: .image) {
+            // 形式を変えてコピーした画像は、PNG でないまま履歴にある。拡張子より、実際の中身の形式を優先する
             p.setData(data, forType: NSPasteboard.PasteboardType(type.identifier))
         }
-        if data.count <= 4 * 1024 * 1024, let tiff = NSImage(data: data)?.tiffRepresentation {
+        if withTIFF, data.count <= 4 * 1024 * 1024, let tiff = NSImage(data: data)?.tiffRepresentation {
             p.setData(tiff, forType: .tiff)
         }
     }
@@ -319,7 +326,7 @@ enum ItemWriter {
         case .image:
             guard let data = AppModel.shared.imageData(for: item) else { return nil }
             let p = NSPasteboardItem()
-            p.setData(data, forType: .png)
+            setImage(data, fileExtension: "png", on: p, withTIFF: false)
             return p
         case .file:
             guard let f = item.files?.first(where: AppModel.shared.fileExists) else {

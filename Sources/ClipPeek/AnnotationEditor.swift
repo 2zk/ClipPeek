@@ -861,7 +861,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
             // URL でも自動では開かない。内容を確かめてから使ってもらう
             a.informativeText = found.joined(separator: "\n\n") + L("\n\nURL でも自動では開きません。", "\n\nURLs are not opened automatically.")
             a.addButton(withTitle: L("コピー", "Copy"))
-            a.addButton(withTitle: L("閉じる", "Close"))
+            a.addButton(withTitle: L("閉じる", "Close")).keyEquivalent = "\u{1b}"
         }
         a.beginSheetModal(for: window) { [weak self] resp in
             if !found.isEmpty, resp == .alertFirstButtonReturn, let self {

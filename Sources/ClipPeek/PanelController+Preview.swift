@@ -20,7 +20,7 @@ extension PanelController {
         // ← は、検索欄に文字があるときは検索欄のカーソルを動かす
         let back = showsSnippetTab && snippetFolderFilter != nil && searchField.stringValue.isEmpty
             ? KeyHint("←", L("フォルダの一覧", "Folders")) : nil
-        if insertMode {
+        if insertsIntoEditor {
             footer.hints = [
                 KeyHint("Return", L("エディタに入れる", "Insert into Editor")),
                 back,
@@ -48,10 +48,10 @@ extension PanelController {
                 undo,
                 showsFolderTab && !searching ? KeyHint("⌘A", L("すべて選択", "Select All")) : nil,
                 copy, preview,
-                returnHint("⇧Return", s.shiftReturn, plain: L("パス", "Path")),
+                s.shiftReturn.appliesToFolderFiles ? returnHint("⇧Return", s.shiftReturn, plain: L("パス", "Path")) : nil,
                 KeyHint(L("ダブルクリック", "Double-click"), L("開く", "Open")),
                 KeyHint("⌥⌘C", L("パスをコピー", "Copy Path")),
-                returnHint("⌥Return", s.optionReturn, plain: L("パス", "Path")),
+                s.optionReturn.appliesToFolderFiles ? returnHint("⌥Return", s.optionReturn, plain: L("パス", "Path")) : nil,
                 menu,
             ]
         } else if firstIsSnippet || (tab == .snippets && !searchAll) {

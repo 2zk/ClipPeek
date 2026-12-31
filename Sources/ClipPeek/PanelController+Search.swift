@@ -137,11 +137,11 @@ extension PanelController {
             (L("選ぶ・貼る", "Select and Paste"), [
                 ("↑ ↓", L("項目の移動", "Move between items")), ("⇧↑ ⇧↓", L("選択を広げる・縮める", "Extend or shrink selection")), ("Tab ⇧Tab", L("次・前の項目", "Next / previous item")),
                 ("⌘A", L("フォルダタブのファイルをすべて選ぶ（検索欄が空のとき）", "Select all files in a folder tab (when the search field is empty)")),
-                ("← →", L("グリッドで項目の移動（検索欄が空のとき）", "Move in the grid (when the search field is empty)")),
+                ("← →", L("グリッドで項目の移動。⇧ を付けると選択を広げる・縮める（検索欄が空のとき）", "Move in the grid; add ⇧ to extend or shrink the selection (when the search field is empty)")),
                 ("→ ←", L("スニペットのフォルダを開く・一覧に戻る（検索欄が空のとき）", "Open a snippet folder / back to folders (when the search field is empty)")),
-                ("Return", plainKeySwapped ? L("貼り付け（テキストは書式なし）", "Paste (text without formatting)") : L("貼り付け", "Paste")),
-                ("⇧Return", returnActionHelp(model.settings.shiftReturn)),
-                ("⌥Return", returnActionHelp(model.settings.optionReturn)),
+                ("Return", insertsIntoEditor ? L("エディタに入れる", "Insert into Editor") : plainKeySwapped ? L("貼り付け（テキストは書式なし）", "Paste (text without formatting)") : L("貼り付け", "Paste")),
+                ("⇧Return", insertsIntoEditor ? L("プレーンテキストで入れる", "Insert as Plain Text") : returnActionHelp(model.settings.shiftReturn)),
+                ("⌥Return", insertsIntoEditor ? L("使わない（エディタに入れるとき）", "Not used when inserting into the editor") : returnActionHelp(model.settings.optionReturn)),
                 (L("⌘1〜⌘9、⌘0", "⌘1–⌘9, ⌘0"), L("番号の項目を貼り付け", "Paste item by number")),
             ]),
             (L("タブと検索", "Tabs and Search"), [
@@ -159,8 +159,9 @@ extension PanelController {
             ]),
             (L("パネル", "Panel"), [
                 ("⌘L", L("固定ウィンドウにする・戻す", "Keep open as a window / undo")), ("⌘J", L("「…」メニュー", "“…” menu")), ("⌘/", L("この一覧", "This list")),
-                ("Esc", L("検索欄を空にする → 閉じる", "Clear the search field → close")),
-                ("⌘W", L("閉じる", "Close")), ("⌘,", L("設定を開く", "Open Settings")),
+                ("Esc", fixed ? L("Quick Look を閉じる → 検索欄を空にする → すべてのタブからの検索をやめる", "Close Quick Look → clear the search field → stop searching all tabs")
+                              : L("Quick Look を閉じる → 検索欄を空にする → すべてのタブからの検索をやめる → 閉じる", "Close Quick Look → clear the search field → stop searching all tabs → close")),
+                ("⌘W", fixed ? L("固定したまま隠す", "Hide (stays kept open)") : L("閉じる", "Close")), ("⌘,", L("設定を開く", "Open Settings")),
             ]),
         ]
         let text = NSMutableAttributedString()

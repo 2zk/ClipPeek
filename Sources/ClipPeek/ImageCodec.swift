@@ -17,6 +17,11 @@ nonisolated enum ImageCodec {
                          space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: info)
     }
 
+    /// データの中身から調べた画像の形式（UTType の識別子）。画像として読めなければ nil
+    static func typeIdentifier(of data: Data) -> String? {
+        CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceGetType($0) as String? }
+    }
+
     /// 画像のデータを読む（写真の向きは直さない）。immediately を付けると、最初に描くときではなくここで展開する
     static func decode(_ data: Data, immediately: Bool = false) -> CGImage? {
         guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }

@@ -31,7 +31,7 @@ extension PanelController {
     }
 
     /// エディタのカーソル位置に入れる経路か（「エディタへ入れる」モードか、固定中に直前に使っていたのがエディタ。SPEC 4.3）。
-    /// この経路では「Return で書式なし」の入れ替えを使わない
+    /// この経路では「Return で書式なし」の入れ替え・⇧Return と ⌥Return の割り当て・順番に貼るを使わない
     var insertsIntoEditor: Bool {
         insertMode || (fixed && FocusTracker.shared.editorHadFocus && EditorController.shared.window.isVisible)
     }
@@ -106,7 +106,7 @@ extension PanelController {
         if openSelectedSnippetFolder() { return }
         var selected = selectedRows
         guard !selected.isEmpty else { return }
-        if insertMode { return activate(.plain) }
+        if insertsIntoEditor { return activate(.plain) }
         if reversed { selected.reverse() }
         let plain = model.settings.alwaysPlainText
         // 始められないと分かっているとき（自動で貼り付けない設定、許可がない）は、入力画面を出さない。理由は SequencePaster が知らせる
@@ -210,6 +210,15 @@ extension PanelController {
     }
 
     func insertIntoEditor(_ selected: [PanelRow], plain: Bool) {
+        // 固定中は画像の項目も選べるので、入れられないことを知らせる（SPEC 4.6）
+        let images = selected.filter { $0.clipItem?.kind == .image }.count
+        if images == selected.count {
+            HUD.shared.show(L("画像はエディタに入れられません", "Images can’t be inserted into the editor"))
+            return
+        }
+        if images > 0 {
+            HUD.shared.show(L("画像は除いて、エディタに入れました", "Inserted into the editor without the images"))
+        }
         // スニペットだけを選んだときは、入力画面を出して埋めてから入れる
         let snippets = selected.compactMap(\.snippet)
         if !snippets.isEmpty, snippets.count == selected.count {

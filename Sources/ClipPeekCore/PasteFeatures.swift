@@ -44,6 +44,9 @@ public enum ReturnAction: String, Codable, CaseIterable, Sendable {
     case sequence = "順番に貼る"
     case pasteAndDelete = "貼った後に履歴から消す"
     case none = "割り当てない"
+
+    /// 実際のファイル（フォルダタブ）に効くか。履歴の項目ではないので、「貼った後に履歴から消す」は貼るだけになる
+    public var appliesToFolderFiles: Bool { self != .pasteAndDelete && self != .none }
 }
 
 /// 「常に書式なしで貼る」で、Return と「書式なしで貼る」のキーを入れ替えるか

@@ -240,8 +240,16 @@ extension PanelController {
                 FolderService.shared.invalidateLists()
                 self.selectionOrder = [dest.path]
                 self.reload(selectFirst: false)
-                if let folder = self.tab.registeredFolder, !folder.shows(fileNamed: name) {
-                    HUD.shared.show(L("名前を変更しました。このタブで表示しない種類のため、一覧から外れます", "Renamed. It’s no longer listed because this tab doesn’t show that file type."), duration: 3)
+                if self.showsFolderTab, let folder = self.tab.registeredFolder {
+                    if !folder.shows(fileNamed: name) {
+                        HUD.shared.show(L("名前を変更しました。このタブで表示しない種類のため、一覧から外れます", "Renamed. It’s no longer listed because this tab doesn’t show that file type."), duration: 3)
+                    }
+                } else {
+                    // すべてのタブからの検索では、いまのタブではなく、ファイルのあるフォルダの設定で判断する
+                    let folders = self.model.settings.folders.filter { PanelTab.all.contains(.folder($0.id)) }
+                    if RegisteredFolder.hidesFile(named: name, directory: dest.deletingLastPathComponent().path, in: folders) {
+                        HUD.shared.show(L("名前を変更しました。フォルダタブで表示しない種類のため、一覧から外れます", "Renamed. It’s no longer listed because its folder tab doesn’t show that file type."), duration: 3)
+                    }
                 }
             } catch {
                 HUD.shared.show(L("名前を変更できませんでした", "Couldn’t rename the file"))

@@ -128,6 +128,8 @@ final class AppModel {
                 // 既定値で始めると次の保存で上書きするので、読めなかったものを別のキーに残す
                 UserDefaults.standard.set(data, forKey: DefaultsKey.settingsUnreadable)
                 NSLog("ClipPeek: 設定を読めませんでした: \(error)")
+                // 除外アプリなども既定に戻るので、黙って始めない
+                addStorageProblem(L("設定を読めなかったため、既定の設定で始めました。除外アプリなどを確かめてください。", "Settings couldn't be read, so ClipPeek started with the defaults. Check your excluded apps and other settings."))
             }
         }
         applySettingsToHistory()
@@ -142,10 +144,10 @@ final class AppModel {
                 load(from: store)
                 addStorageProblem(L("保存していたデータは、別の鍵か古い形式で書かれていて読めないため、別の場所（unreadable フォルダ）に残して新しく始めました。", "Saved data was written with a different key or in an older format, so it was kept in the “unreadable” folder and ClipPeek started fresh."), setAside: true)
             case .newerFormat(let version):
-                addStorageProblem(L("保存してあるデータは新しい ClipPeek のもの（形式 \(version)）なので、読めません。データはそのまま残し、この起動中の内容は保存しません。", "The saved data is from a newer version of ClipPeek (format \(version)) and can't be read. It was left unchanged, and nothing will be saved until ClipPeek is updated."))
+                addStorageProblem(L("保存してあるデータは新しい ClipPeek のもの（形式 \(version)）なので、読めません。データはそのまま残し、この起動中の内容は保存せず、画像は履歴に入れません。", "The saved data is from a newer version of ClipPeek (format \(version)) and can't be read. It was left unchanged. Until ClipPeek is updated, nothing will be saved and images won't be added to history."))
             }
         } catch {
-            addStorageProblem(L("履歴を保存する場所を用意できませんでした（\(error.localizedDescription)）。この起動中の履歴は保存されません。", "Couldn't prepare a place to save history (\(error.localizedDescription)). History won't be saved until ClipPeek is relaunched."))
+            addStorageProblem(L("履歴を保存する場所を用意できませんでした（\(error.localizedDescription)）。この起動中の履歴は保存されず、画像は履歴に入りません。", "Couldn't prepare a place to save history (\(error.localizedDescription)). Until ClipPeek is relaunched, history won't be saved and images won't be added."))
             NSLog("ClipPeek: \(error)")
         }
     }
@@ -429,6 +431,17 @@ final class AppModel {
         add(.text(text, sourceBundleID: Bundle.main.bundleIdentifier, sourceAppName: source), imageData: nil, changeCount: changeCount)
     }
 
+    /// ClipPeek の画面からコピーした画像（形式や大きさを変えたもの）を履歴に残す。
+    /// 普通のコピーと同じく、1 件の大きさの上限を超えたものは記録しない（SPEC 5.4）
+    @discardableResult
+    func recordOwnImage(_ item: ClipItem, data: Data, changeCount: Int?) -> UUID? {
+        guard data.count <= settings.maxImageBytes else {
+            noteSkipped(.tooLarge)
+            return nil
+        }
+        return add(item, imageData: data, changeCount: changeCount)
+    }
+
     /// 履歴に加える。重複のときは画像を保存しない。
     /// 一時停止中は、ClipPeek 自身のコピー・スクリーンショット・注釈を付けた画像も含めて、何も加えない（SPEC 10 章）。
     /// 「次の 1 回だけ」は、ほかのアプリでのコピーなら取り込む側が使い切ってから呼ぶ。ここでは止めるだけで、使い切らない。
@@ -440,6 +453,8 @@ final class AppModel {
             noteSkipped(.paused)
             return nil
         }
+        // 保存先を用意できなかった起動では、画像の中身を置く場所がない。起動したときに知らせてあるので、コピーのたびには言わない
+        if imageData != nil, store == nil { return nil }
         var item = item
         if imageData != nil { item.imageBlobID = UUID() }
         let result = history.add(item, now: late?.copiedAt ?? Date())

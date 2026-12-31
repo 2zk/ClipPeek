@@ -49,6 +49,13 @@ public struct RegisteredFolder: Codable, Equatable, Identifiable, Sendable {
         return parts.count <= Self.subfolderDepth && !parts.contains { $0.hasPrefix(".") }
     }
 
+    /// 名前を変えたファイルが、フォルダタブの一覧から外れるか。
+    /// その場所を出しているフォルダのどれにも出ない種類になったとき（どのフォルダの場所でもなければ false）
+    public static func hidesFile(named name: String, directory: String, in folders: [RegisteredFolder]) -> Bool {
+        let covering = folders.filter { $0.covers(directory: directory) }
+        return !covering.isEmpty && !covering.contains { $0.shows(fileNamed: name) }
+    }
+
     public init(id: UUID = UUID(), name: String, path: String, showDocuments: Bool = false, sort: Sort = .added, viewMode: ViewMode = .grid,
                 includeSubfolders: Bool = false) {
         self.id = id

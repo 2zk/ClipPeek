@@ -35,4 +35,23 @@ final class ImageTests: XCTestCase {
         let png = try XCTUnwrap(ImageCodec.encode(solidImage(.red, 10, 10), type: .png, dpi: 72))
         XCTAssertNil(ImageConverter.convert(png, spec: .width(Int(ResizeSpec.maxDimension) + 1), format: .png, quality: 1))
     }
+
+    /// 形式を変えてコピーした画像は、PNG でないまま履歴にある。貼るときに PNG の名札を付けない
+    func testPasteboardTypeFollowsActualFormat() throws {
+        let png = try XCTUnwrap(ImageCodec.encode(solidImage(.red, 20, 20), type: .png, dpi: 72))
+        let jpeg = try XCTUnwrap(ImageCodec.encode(solidImage(.red, 20, 20), type: .jpeg, dpi: 72))
+        let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
+        for (data, type, other) in [(png, NSPasteboard.PasteboardType.png, "public.jpeg"), (jpeg, .init("public.jpeg"), "public.png")] {
+            pb.clearContents()
+            ItemWriter.writeImage(data, to: pb)
+            XCTAssertEqual(pb.data(forType: type), data)
+            XCTAssertFalse(pb.pasteboardItems?.first?.types.contains(.init(other)) ?? true, other)
+            XCTAssertNotNil(pb.data(forType: .tiff))
+        }
+    }
+
+    func testTypeIdentifierOfUnknownDataIsNil() {
+        XCTAssertNil(ImageCodec.typeIdentifier(of: Data("abc".utf8)))
+    }
 }

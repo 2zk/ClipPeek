@@ -176,3 +176,36 @@ final class PanelFeatureTests: XCTestCase {
         XCTAssertEqual(PageInfo.decodeHTML(full.dropLast(2), encodingName: nil), "<title>日本")
     }
 }
+
+/// パネルを出したまま設定を変えたとき、出し直すか（SPEC 4.3）
+final class PanelDisplaySettingsTests: XCTestCase {
+    func testChangesOnlyWithSettingsShownInPanel() {
+        let base = AppSettings()
+        func changed(_ change: (inout AppSettings) -> Void) -> Bool {
+            var s = base
+            change(&s)
+            XCTAssertNotEqual(s, base, "設定が変わっていない")
+            return PanelDisplaySettings(s) != PanelDisplaySettings(base)
+        }
+        XCTAssertTrue(changed { $0.shiftReturn = .pasteAndDelete })
+        XCTAssertTrue(changed { $0.optionReturn = .none })
+        XCTAssertTrue(changed { $0.alwaysPlainText.toggle() })
+        XCTAssertTrue(changed { $0.autoPaste.toggle() })
+        XCTAssertTrue(changed { $0.colorSwatches.toggle() })
+        XCTAssertTrue(changed { $0.bareHexColors.toggle() })
+        XCTAssertTrue(changed { $0.cssColorNames.toggle() })
+        XCTAssertTrue(changed { $0.listExcerptLength += 1 })
+        XCTAssertTrue(changed { $0.sortOrder = .copied })
+        XCTAssertTrue(changed { $0.separator = .comma })
+        XCTAssertTrue(changed { s in s.linkPreview = LinkPreviewMode.allCases.first { $0 != s.linkPreview }! })
+        // パネル自身の操作で変わるものと、パネルに出ないもの
+        XCTAssertFalse(changed { $0.lastTab = "x" })
+        XCTAssertFalse(changed { $0.imageTabGrid.toggle() })
+        XCTAssertFalse(changed { $0.launchAtLogin.toggle() })
+    }
+
+    /// フォルダのファイルは履歴の項目ではないので、「貼って消す」を案内しない（SPEC 5.7）
+    func testReturnActionsForFolderFiles() {
+        XCTAssertEqual(ReturnAction.allCases.filter(\.appliesToFolderFiles), [.plain, .sequence])
+    }
+}

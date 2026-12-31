@@ -41,10 +41,12 @@ extension PanelController {
             add(L("プレーンテキストで入れる", "Insert as Plain Text"), .return(.shift)) { [weak self] in self?.activate(.plain) }
             return
         }
+        // 固定中で直前に使っていたのがエディタのときは、貼る操作だけがエディタに入れる操作になる（SPEC 4.3）
+        let toEditor = insertsIntoEditor
         let files = selected.compactMap(\.folderEntry)
         if !files.isEmpty {
-            add(L("貼り付け", "Paste"), .return()) { [weak self] in self?.activate(.normal) }
-            add(L("パスとして貼り付け", "Paste as Path"), returnKey(for: .plain)) { [weak self] in self?.activate(.plain) }
+            add(toEditor ? L("エディタに入れる", "Insert into Editor") : L("貼り付け", "Paste"), .return()) { [weak self] in self?.activate(.normal) }
+            if !toEditor { add(L("パスとして貼り付け", "Paste as Path"), returnKey(for: .plain)) { [weak self] in self?.activate(.plain) } }
             add(L("開く", "Open")) { [weak self] in self?.openFiles() }
             if files.count == 1, let f = files.first, f.isImage {
                 add(L("編集（注釈エディタ）", "Edit in Annotation Editor"), .command("e")) { [weak self] in self?.openAnnotationEditor(file: f.url) }
@@ -67,11 +69,11 @@ extension PanelController {
         }
         // 入れ替えがオンのときは、Return が書式なし、「書式なしで貼る」のキーが書式付きになる（SPEC 5.7）
         let swapped = plainKeySwapped(for: items)
-        add(swapped ? L("プレーンテキストで貼り付け", "Paste as Plain Text") : L("貼り付け", "Paste"), .return()) { [weak self] in self?.activate(.normal) }
+        add(toEditor ? L("エディタに入れる", "Insert into Editor") : swapped ? L("プレーンテキストで貼り付け", "Paste as Plain Text") : L("貼り付け", "Paste"), .return()) { [weak self] in self?.activate(.normal) }
         if items.contains(where: { $0.kind == .text }) {
-            add(swapped ? L("書式付きで貼り付け", "Paste with Formatting") : L("プレーンテキストで貼り付け", "Paste as Plain Text"), returnKey(for: .plain)) { [weak self] in self?.activate(.plain) }
+            add(toEditor ? L("プレーンテキストで入れる", "Insert as Plain Text") : swapped ? L("書式付きで貼り付け", "Paste with Formatting") : L("プレーンテキストで貼り付け", "Paste as Plain Text"), returnKey(for: .plain)) { [weak self] in self?.activate(.plain) }
         }
-        if selected.count > 1 {
+        if selected.count > 1, !toEditor {
             add(L("順番に貼る", "Paste in Sequence"), returnKey(for: .sequence)) { [weak self] in self?.startSequence(reversed: false) }
             add(L("逆順に貼る", "Paste in Reverse Order")) { [weak self] in self?.startSequence(reversed: true) }
         }
@@ -80,7 +82,7 @@ extension PanelController {
             addTransformMenus(menu, text: text, item: item)
         }
         if items.count == 1, let item = items.first {
-            if item.isAllImageFiles {
+            if item.isAllImageFiles, !toEditor {
                 add(L("画像として貼り付け", "Paste as Image")) { [weak self] in self?.activate(.imageOnly) }
             }
             // Retina で撮った画像は、見た目の大きさに縮めてコピーできる（SPEC 5.9、8.3）
@@ -89,7 +91,7 @@ extension PanelController {
                 if scale > 1 { add(L("見た目の大きさでコピー", "Copy at Display Size")) { ScreenshotOutput.copyAtDisplaySize(data, scale: scale) } }
             }
             if item.kind == .file {
-                add(L("パスとして貼り付け", "Paste as Path"), returnKey(for: .plain)) { [weak self] in self?.activate(.plain) }
+                if !toEditor { add(L("パスとして貼り付け", "Paste as Path"), returnKey(for: .plain)) { [weak self] in self?.activate(.plain) } }
                 add(L("パスをコピー", "Copy Path"), MenuKey(key: "c", modifiers: [.command, .option])) { [weak self] in self?.copyPaths() }
                 add(L("Finder で表示", "Show in Finder")) { Self.revealInFinder(item) }
             }
@@ -113,7 +115,7 @@ extension PanelController {
             if item.kind == .text || item.kind == .image {
                 add(L("スニペットに登録", "Add to Snippets")) { [weak self] in self?.registerSnippet(item) }
             }
-            add(L("貼り付けた後に履歴から削除", "Paste and Delete from History"), returnKey(for: .pasteAndDelete)) { [weak self] in self?.pasteThenDelete() }
+            if !toEditor { add(L("貼り付けた後に履歴から削除", "Paste and Delete from History"), returnKey(for: .pasteAndDelete)) { [weak self] in self?.pasteThenDelete() } }
         }
         if !items.isEmpty {
             menu.addItem(.separator())
@@ -133,6 +135,8 @@ extension PanelController {
 
     /// ⇧Return / ⌥Return のうち、その動きを割り当ててあるもの（設定で変えられる。SPEC 5.7）
     private func returnKey(for action: ReturnAction) -> MenuKey? {
+        // エディタに入れるときは割り当てを使わず、⇧Return はいつもプレーンテキスト（SPEC 4.6）
+        if insertsIntoEditor { return action == .plain ? .return(.shift) : nil }
         if model.settings.shiftReturn == action { return .return(.shift) }
         if model.settings.optionReturn == action { return .return(.option) }
         return nil
@@ -264,9 +268,9 @@ extension PanelController {
                 fileURL = ImageConverter.write(out, baseName: base, to: pb)
             }
             if let fileURL { ImageConverter.keepWhileOnClipboard(fileURL, change: change) }
-            model.add(.image(png: out.data, width: Int(out.size.width), height: Int(out.size.height),
-                             sourceBundleID: Bundle.main.bundleIdentifier, sourceAppName: ClipItem.convertedSourceName),
-                      imageData: out.data, changeCount: change)
+            model.recordOwnImage(.image(png: out.data, width: Int(out.size.width), height: Int(out.size.height),
+                                        sourceBundleID: Bundle.main.bundleIdentifier, sourceAppName: ClipItem.convertedSourceName),
+                                 data: out.data, changeCount: change)
             HUD.shared.show(L("\(summary)をコピーしました", "Copied \(summary)"), duration: 2)
             returnFocus()
         case .save:

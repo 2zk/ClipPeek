@@ -69,7 +69,7 @@ final class QuickLookTemp {
         // 続けて見せるものは、書き直さずに使う
         if let existing = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil))?.first { return existing }
         guard let data = read(c.blob) else { return nil }
-        let type = CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceGetType($0) as String? }.flatMap { UTType($0) }
+        let type = ImageCodec.typeIdentifier(of: data).flatMap { UTType($0) }
         let url = dir.appendingPathComponent("\(c.name).\(type?.preferredFilenameExtension ?? "png")")
         do {
             // 本人だけが読めるようにする
