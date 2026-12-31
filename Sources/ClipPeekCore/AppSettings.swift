@@ -135,7 +135,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var sortOrder: HistorySortOrder = .lastUsed
     public var keepDuplicates = false
     public var clearOnQuit = false
-    /// 定期的に履歴を消す（ピン留めは残す。SPEC 9 章、11.2）
+    /// 定期的に履歴を消す（ピン留めは残す。SPEC 5.4、11.2）
     public var periodicClear: PeriodicClear = .off
     public var maxTextLength = 100_000
     public var maxImageBytes = 50 * 1024 * 1024

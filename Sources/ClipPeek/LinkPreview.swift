@@ -65,9 +65,13 @@ final class LinkPreviewService {
             let result: State
             do {
                 let (data, response) = try await Self.download(url, session: session, limit: Self.maxPageBytes,
-                                                               automatic: automatic, accept: { $0.contains("html") })
-                let html = PageInfo.decodeHTML(data, encodingName: response.textEncodingName)
-                result = .done(Result(info: PageInfo.parse(html: html, baseURL: response.url ?? url), icon: nil))
+                                                               refusesSensitive: automatic, accept: { $0.contains("html") })
+                // 読み解くのは裏で行う（ページの作りによって時間がかかっても、パネルを止めないように）
+                let encoding = response.textEncodingName, base = response.url ?? url
+                let info = await Task.detached(priority: .userInitiated) {
+                    PageInfo.parse(html: PageInfo.decodeHTML(data, encodingName: encoding), baseURL: base)
+                }.value
+                result = .done(Result(info: info, icon: nil))
             } catch let e as FetchError {
                 result = .failed(e.message)
             } catch {
@@ -86,13 +90,19 @@ final class LinkPreviewService {
 
     /// 転送のたびに行き先を確かめる
     private final class RedirectGuard: NSObject, URLSessionTaskDelegate {
-        let automatic: Bool
-        init(automatic: Bool) { self.automatic = automatic }
+        /// 社内・手元のアドレスやログイン用などへの転送を断る
+        let refusesSensitive: Bool
+        /// 断るときも、行ってよいホスト
+        let trustedHost: String?
+        init(refusesSensitive: Bool, trustedHost: String?) {
+            self.refusesSensitive = refusesSensitive
+            self.trustedHost = trustedHost
+        }
 
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                         newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
             guard let u = request.url, let scheme = u.scheme?.lowercased(), ["http", "https"].contains(scheme),
-                  !(automatic && LinkPolicy.isSensitive(u)) else {
+                  !(refusesSensitive && LinkPolicy.isSensitive(u)) || (trustedHost != nil && u.host?.lowercased() == trustedHost) else {
                 return completionHandler(nil)
             }
             completionHandler(request)
@@ -100,11 +110,11 @@ final class LinkPreviewService {
     }
 
     /// 少しずつ受け取り、上限を超えたらそこで打ち切る（Range を無視するサーバーでも、大きなファイルを受け続けない）
-    private static func download(_ url: URL, session: URLSession, limit: Int, automatic: Bool,
+    private static func download(_ url: URL, session: URLSession, limit: Int, refusesSensitive: Bool, trustedHost: String? = nil,
                                  accept: (String) -> Bool) async throws -> (Data, URLResponse) {
         var req = URLRequest(url: url)
         req.setValue("bytes=0-\(limit - 1)", forHTTPHeaderField: "Range")
-        let (bytes, response) = try await session.bytes(for: req, delegate: RedirectGuard(automatic: automatic))
+        let (bytes, response) = try await session.bytes(for: req, delegate: RedirectGuard(refusesSensitive: refusesSensitive, trustedHost: trustedHost))
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw FetchError(message: http.statusCode >= 300 && http.statusCode < 400
                              ? L("ログインなどへの転送のため、取りに行きませんでした", "Not fetched because it redirects (e.g. to a login page)") : L("ページを読めませんでした（\(http.statusCode)）", "Couldn't load the page (\(http.statusCode))"))
@@ -135,9 +145,10 @@ final class LinkPreviewService {
         // アイコンの場所はページが決めるので、社内・手元のアドレスなどには行かない（ページと同じホストなら、ページを開いたのと同じなのでよい）
         guard let scheme = iconURL.scheme?.lowercased(), ["http", "https"].contains(scheme),
               !LinkPolicy.isSensitive(iconURL) || iconURL.host?.lowercased() == page.host?.lowercased() else { return }
-        let session = self.session
+        // 転送先もページやアイコンのサーバーが決めるので、押して取るときも同じように確かめる
+        let session = self.session, trusted = automatic ? nil : page.host?.lowercased()
         Task {
-            guard let (data, _) = try? await Self.download(iconURL, session: session, limit: Self.maxIconBytes + 1, automatic: automatic,
+            guard let (data, _) = try? await Self.download(iconURL, session: session, limit: Self.maxIconBytes + 1, refusesSensitive: true, trustedHost: trusted,
                                                            accept: { $0.hasPrefix("image/") || $0 == "application/octet-stream" }),
                   data.count <= Self.maxIconBytes, let img = NSImage(data: data) else { return }
             await MainActor.run {

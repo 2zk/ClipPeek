@@ -24,6 +24,13 @@ final class KeyPanel: NSPanel {
         defer { Self.yieldingKey = false }
         orderOut(nil)
     }
+
+    /// 出したまま、キーを手前のアプリに返す。窓がキーを手放す方法は隠すことだけなので、隠してすぐ出し直す
+    func giveKeyBack() {
+        guard isKeyWindow else { return }
+        orderOutYieldingKey()
+        orderFrontRegardless()
+    }
     override var canBecomeMain: Bool { false }
 
     /// 日本語入力の変換中か。変換中はどのキーも日本語入力の操作に使う（SPEC 4.2、12.2）。

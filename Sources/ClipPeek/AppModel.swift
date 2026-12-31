@@ -129,7 +129,8 @@ final class AppModel {
                 UserDefaults.standard.set(data, forKey: DefaultsKey.settingsUnreadable)
                 NSLog("ClipPeek: 設定を読めませんでした: \(error)")
                 // 除外アプリなども既定に戻るので、黙って始めない
-                addStorageProblem(L("設定を読めなかったため、既定の設定で始めました。除外アプリなどを確かめてください。", "Settings couldn't be read, so ClipPeek started with the defaults. Check your excluded apps and other settings."))
+                settings = .afterUnreadable
+                addStorageProblem(L("設定を読めなかったため、既定の設定で始めました。履歴が消えないよう、件数と保存期間は無制限にしています。除外アプリなどと合わせて、設定で確かめてください。", "Settings couldn't be read, so ClipPeek started with the defaults. To keep your history, the item and retention limits are set to unlimited. Check these, your excluded apps, and other settings."))
             }
         }
         applySettingsToHistory()
@@ -509,6 +510,11 @@ final class AppModel {
         discardContent(item)
         historyDidChange(save: false)
         saveImmediately()
+    }
+
+    /// この上限にしたら消える、普段の履歴の件数（設定を読み込む前に知らせる。SPEC 11 章）
+    func countOverLimit(_ limits: HistoryLimits) -> Int {
+        HistoryStore.overLimit((savedHistory ?? history).items, limits: limits).count
     }
 
     /// 上限を超えたものと、取り消しの期限が切れたものを片付ける。履歴が変わったら true

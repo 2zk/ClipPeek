@@ -34,6 +34,12 @@ private final class Bench: PasteEnvironment, SequencePasteHost {
 
     var autoPaste = true
     var canSendKeys = true
+    /// ClipPeek の窓がキーを受けている。yieldKey で手放せるか
+    var ownWindowHasKey = false
+    var canYieldKey = true
+    func yieldKey() { if canYieldKey { ownWindowHasKey = false } }
+    /// ⌘V を、貼り付け先ではなく ClipPeek の窓に送ってしまった
+    var pastedIntoOwnWindow = false
     var modifiersHeld = false
     var keysAvailable = true
     private(set) var now = Date(timeIntervalSinceReferenceDate: 0)
@@ -88,6 +94,7 @@ private final class Bench: PasteEnvironment, SequencePasteHost {
     var isReading: Bool { sent.count > app.pasted.count }
 
     func sendCommandV() {
+        if ownWindowHasKey { pastedIntoOwnWindow = true }
         guard let app = front else { return }
         sent.append(text)
         after(app.readDelay) { [unowned self] in app.pasted.append(text) }
@@ -226,6 +233,39 @@ final class PasteFlowTests: XCTestCase {
         XCTAssertEqual(other.pasted, [])
         XCTAssertEqual(b.app.pasted, ["スニペット"])
         XCTAssertEqual(b.text, "元の内容")
+    }
+
+    /// 貼り付け先が手前でも、ClipPeek の窓（開いたままのエディタなど）がキーを受けていたら、手放してから貼る
+    func testYieldsKeyBeforePasting() {
+        b.ownWindowHasKey = true
+        b.pasteText("スニペット")
+        b.advance(2)
+        XCTAssertEqual(b.app.pasted, ["スニペット"])
+        XCTAssertFalse(b.pastedIntoOwnWindow)
+
+        b.ownWindowHasKey = true
+        b.startSequence("1", "2")
+        b.advance(2)
+        XCTAssertEqual(b.app.pasted, ["スニペット", "1"])
+        XCTAssertFalse(b.pastedIntoOwnWindow)
+    }
+
+    /// キーを手放せないときは、ClipPeek の窓に貼らずに、クリップボードに入れたままにする
+    func testNeverPastesIntoOwnWindow() {
+        b.ownWindowHasKey = true
+        b.canYieldKey = false
+        b.pasteText("スニペット")
+        b.advance(3)
+        XCTAssertEqual(b.sent, [])
+        XCTAssertEqual(b.notices, [.targetNotInFront])
+        XCTAssertEqual(b.text, "スニペット")
+        // 待っている間に手放せば貼る
+        b.pasteText("次")
+        b.advance(0.3)
+        b.ownWindowHasKey = false
+        b.advance(2)
+        XCTAssertEqual(b.app.pasted, ["次"])
+        XCTAssertFalse(b.pastedIntoOwnWindow)
     }
 
     /// 貼り付け先が出てこなければ、手前の別のアプリには貼らない。待っていた次の貼り付けは行う

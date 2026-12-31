@@ -234,7 +234,7 @@ extension PanelController {
         let dialog = ImageConvertDialog(original: CGSize(width: w, height: h), sourceFormat: sourceFormat)
         // 画面を出すために ClipPeek を前に出すので、貼る以外で終えたときは元のアプリに戻す（入力していた場所を見失わないように）
         func returnFocus() {
-            if wasFixed { window.orderFrontRegardless() }
+            if wasFixed { reappear() }
             else if let target, !target.isTerminated { target.activate() }
         }
         guard let action = dialog.run() else {
@@ -318,7 +318,7 @@ extension PanelController {
                 HUD.shared.show(L("保存できませんでした（\(error.localizedDescription)）", "Couldn’t save (\(error.localizedDescription))"), duration: 4)
             }
         }
-        if wasFixed { window.orderFrontRegardless() }
+        if wasFixed { reappear() }
     }
 
     private static func fileDate(_ d: Date) -> String {

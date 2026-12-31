@@ -79,6 +79,8 @@ final class PanelController: NSObject {
         case idle
         /// 撮影のため（撮影を終えたら戻す）
         case capture
+        /// 貼るため（貼り終えたら戻す）
+        case paste
     }
     var fixedHiding: FixedHiding?
     /// エディタへ入れるためのパネル（SPEC 4.6）

@@ -112,6 +112,48 @@ final class PanelFeatureTests: XCTestCase {
         XCTAssertEqual(info.iconURL?.absoluteString, "https://example.com/favicon.ico")
     }
 
+    private func parse(_ html: String) -> PageInfo { PageInfo.parse(html: html, baseURL: URL(string: "https://example.com/a/")!) }
+
+    /// 属性の順番、引用符、大文字、値の中の > と ' によらずに読む
+    func testPageInfoAttributeForms() {
+        XCTAssertEqual(parse(#"<META CONTENT='A > "B"' Property = "OG:Title">"#).title, #"A > "B""#)
+        XCTAssertEqual(parse(#"<meta name="description" content="It's here"/>"#).summary, "It's here")
+        XCTAssertEqual(parse("<meta name=description content=short>").summary, "short")
+        XCTAssertEqual(parse(#"<link href="i.png" rel="shortcut icon">"#).iconURL?.absoluteString, "https://example.com/a/i.png")
+        XCTAssertEqual(parse(#"<link rel="stylesheet" href="a.css"><link rel="apple-touch-icon" href="t.png">"#).iconURL?.absoluteString, "https://example.com/a/t.png")
+        // 空の値は飛ばし、次の候補を使う
+        let info = parse(#"<title>題</title><meta property="og:title" content=" "><meta property="og:description" content=""><meta name="description" content="説明">"#)
+        XCTAssertEqual(info.title, "題")
+        XCTAssertEqual(info.summary, "説明")
+        XCTAssertNil(parse("<title></title>").title)
+        XCTAssertNil(parse("").title)
+    }
+
+    /// コメントとスクリプトの中、本文のタグは拾わない
+    func testPageInfoIgnoresTagsOutsideHead() {
+        XCTAssertEqual(parse(#"<!-- <title>古い題</title> --><script>var a = "<title>違う</title>"</script><title>題</title>"#).title, "題")
+        XCTAssertNil(parse("<head></head><title>本文</title>").title)
+        XCTAssertNil(parse("<html><body><svg><title>図の題</title></svg>").title)
+    }
+
+    /// 閉じていないタグを並べたページでも、長さに見合った時間で終わる（正規表現では、100KB で 7 秒かかっていた）
+    func testPageInfoParsesHostileHTMLQuickly() {
+        let start = Date()
+        for piece in ["<title", "<title>", "<meta ", "<meta content=\"", "<meta property=\"og:title\" ", "<link ", "<link rel=\"icon\" ", "<!--", "<script>", "<", "</", "&#"] {
+            _ = parse(String(repeating: piece, count: 300_000 / piece.utf8.count))
+            _ = parse("<title>" + String(repeating: piece, count: 300_000 / piece.utf8.count) + "</title></head>")
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 15)
+    }
+
+    /// 末尾に点を付けた書き方でも、手元や社内のアドレスとして扱う
+    func testTrailingDotHostIsSensitive() {
+        for u in ["http://localhost./", "http://printer.local./", "http://127.0.0.1./", "http://192.168.0.1./", "http://wiki./"] {
+            XCTAssertTrue(LinkPolicy.isSensitive(URL(string: u)!), u)
+        }
+        XCTAssertFalse(LinkPolicy.isSensitive(URL(string: "https://example.com./news")!))
+    }
+
     /// フォルダタブの検索。サブフォルダ付きの名前にも、履歴と同じ決まりで当たる
     func testMatchesFileNames() {
         let name = "案件A/ガイド 見積書_v3.PDF"

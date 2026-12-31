@@ -62,6 +62,27 @@ public enum SettingsTransfer {
         return out
     }
 
+    /// 読み込むと、履歴が消えやすくなる設定（確かめる画面で知らせる）
+    public enum HistoryChange: Equatable, Sendable {
+        /// 件数か保存期間の上限が、今より小さくなる
+        case limitsReduced
+        case clearOnQuit
+        case periodicClear(PeriodicClear)
+    }
+
+    public static func historyChanges(from current: AppSettings, to new: AppSettings) -> [HistoryChange] {
+        var out: [HistoryChange] = []
+        // nil は無制限
+        func reduced(_ a: Int?, _ b: Int?) -> Bool { (b ?? .max) < (a ?? .max) }
+        if ClipKind.allCases.contains(where: {
+            reduced(current.limits.maxCount(for: $0), new.limits.maxCount(for: $0))
+                || reduced(current.limits.maxAgeDays(for: $0), new.limits.maxAgeDays(for: $0))
+        }) { out.append(.limitsReduced) }
+        if !current.clearOnQuit, new.clearOnQuit { out.append(.clearOnQuit) }
+        if new.periodicClear != .off, new.periodicClear != current.periodicClear { out.append(.periodicClear(new.periodicClear)) }
+        return out
+    }
+
     /// 読み込んだ設定に、この Mac だけの状態を引き継いで返す
     public static func importing(_ data: Data, keepingStateOf current: AppSettings) throws -> AppSettings {
         let dec = JSONDecoder()
@@ -82,6 +103,14 @@ public enum SettingsTransfer {
 }
 
 extension AppSettings {
+    /// 保存した設定を読めなかったときに使う設定。既定値のうち、履歴の上限だけは無制限にする
+    /// （無制限や大きな上限にしていた人の履歴を、既定の上限で消さないように）
+    public static var afterUnreadable: AppSettings {
+        var s = AppSettings()
+        s.limits = .unlimited
+        return s
+    }
+
     /// 数の設定を、設定画面で選べる範囲に収める。読み込んだファイルの値が極端でも、
     /// 履歴をすべて消したり、貼り付けが止まったりしないように
     public func clamped() -> AppSettings {

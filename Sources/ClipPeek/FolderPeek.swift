@@ -682,13 +682,11 @@ final class FolderPeekController: NSObject {
     }
 
     /// キーを手前のアプリに返す。
-    /// 素早いクリックでは「キーを失った」知らせが「外をクリックした」知らせより先に届き、いったん取り返してしまうため。
-    /// 窓がキーを手放す方法は隠すことだけなので、隠してすぐ出し直す
+    /// 素早いクリックでは「キーを失った」知らせが「外をクリックした」知らせより先に届き、いったん取り返してしまうため
     private func giveKeyBack() {
         guard window.isKeyWindow else { return }
         window.acceptsKey = false
-        window.orderOutYieldingKey()
-        window.orderFrontRegardless()
+        window.giveKeyBack()
     }
 
     /// キーを受ける。失ったら、また受けない窓に戻す（windowDidResignKey）

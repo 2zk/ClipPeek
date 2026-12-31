@@ -149,7 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ・\(Permissions.accessibilityName): 選んだ項目を、元のアプリに自動で貼り付けるため（⌘V を送ります）。システム設定の「プライバシーとセキュリティ」にあります。
         ・クリップボードの読み取り: コピーした内容を履歴に記録するため。確認が出たら許可し、システム設定の「プライバシーとセキュリティ」で「常に許可」にしておくと、毎回の確認がなくなります。
 
-        スクリーンショットなど、ほかのショートカットは設定で割り当てられます。
+        スクリーンショットなど、ほかのショートカットは設定で割り当てられます。\(AppModel.shared.settings.launchAtLogin ? "ログイン時に自動で起動します。これも設定でやめられます。" : "")
 
         履歴は暗号化して、この Mac の中にだけ保存します。
         """, """
@@ -159,7 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         • \(Permissions.accessibilityName): to paste the chosen item into the original app automatically (by sending ⌘V). You'll find it in Privacy & Security in System Settings.
         • Paste from Other Apps: to record what you copy in history. Allow it when asked, and set it to “Always allow” in Privacy & Security in System Settings so you aren't asked every time.
 
-        You can assign other shortcuts, such as for screenshots, in Settings.
+        You can assign other shortcuts, such as for screenshots, in Settings.\(AppModel.shared.settings.launchAtLogin ? " ClipPeek opens automatically when you log in; you can turn this off in Settings." : "")
 
         History is encrypted and stored only on this Mac.
         """)

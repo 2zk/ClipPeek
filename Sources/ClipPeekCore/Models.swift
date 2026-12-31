@@ -27,7 +27,7 @@ public struct RichContent: Codable, Equatable, Sendable {
 }
 
 /// 履歴の項目の種類。タブはこの種類をもとに絞り込んで見せる「見方」（SPEC 5.1）。
-public enum ClipKind: String, Codable, Sendable {
+public enum ClipKind: String, Codable, CaseIterable, Sendable {
     case text
     case image
     case file
@@ -268,6 +268,9 @@ public struct HistoryLimits: Equatable, Sendable {
         self.maxFileCount = maxFileCount
         self.fileMaxAgeDays = fileMaxAgeDays
     }
+
+    public static let unlimited = HistoryLimits(maxTextCount: nil, textMaxAgeDays: nil, maxImageCount: nil, imageMaxAgeDays: nil,
+                                                maxFileCount: nil, fileMaxAgeDays: nil)
 
     public func maxCount(for kind: ClipKind) -> Int? {
         switch kind {

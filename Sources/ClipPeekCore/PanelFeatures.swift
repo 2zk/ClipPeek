@@ -142,7 +142,9 @@ public enum LinkPolicy {
     /// 自動では取りに行かない URL か。
     /// 1 回しか使えないリンク（ログイン、パスワードの再設定、招待、確認）や、社内・手元のサーバーには、押したときだけアクセスする
     public static func isSensitive(_ url: URL) -> Bool {
-        guard let host = url.host?.lowercased() else { return true }
+        // 末尾に点を付けた書き方（localhost.）も、同じ相手を指す
+        guard var host = url.host?.lowercased() else { return true }
+        while host.hasSuffix(".") { host.removeLast() }
         if host == "localhost" || host.hasSuffix(".local") || host.hasSuffix(".internal") || host.hasSuffix(".lan")
             || host.hasSuffix(".corp") || host.hasSuffix(".home.arpa") || !host.contains(".") {
             return true
@@ -239,30 +241,13 @@ public struct PageInfo: Equatable, Sendable {
         return String(data: data, encoding: .shiftJIS) ?? String(decoding: data, as: UTF8.self)
     }
 
-    /// HTML の先頭部分から、題（og:title → title）、説明（og:description → description）、アイコンを読む
+    /// HTML の head から、題（og:title → title）、説明（og:description → description）、アイコンを読む
     public static func parse(html: String, baseURL: URL) -> PageInfo {
-        // 本文までは要らない。head の中だけを見る
-        let head: String
-        if let r = html.range(of: "</head>", options: .caseInsensitive) { head = String(html[..<r.lowerBound]) } else { head = String(html.prefix(200_000)) }
-        func meta(_ names: [String]) -> String? {
-            for name in names {
-                for attr in ["property", "name"] {
-                    let p1 = #"<meta[^>]*\#(attr)\s*=\s*["']\#(NSRegularExpression.escapedPattern(for: name))["'][^>]*content\s*=\s*["']([^"']*)["']"#
-                    let p2 = #"<meta[^>]*content\s*=\s*["']([^"']*)["'][^>]*\#(attr)\s*=\s*["']\#(NSRegularExpression.escapedPattern(for: name))["']"#
-                    for p in [p1, p2] {
-                        if let v = firstGroup(p, in: head), !v.trimmingCharacters(in: .whitespaces).isEmpty { return v }
-                    }
-                }
-            }
-            return nil
-        }
+        let head = HTMLHead(html)
         var info = PageInfo()
-        info.title = (meta(["og:title", "twitter:title"]) ?? firstGroup(#"<title[^>]*>([\s\S]*?)</title>"#, in: head))
-            .map(clean)
-        info.summary = meta(["og:description", "description", "twitter:description"]).map(clean)
-        let icon = firstGroup(#"<link[^>]*rel\s*=\s*["'][^"']*(?:apple-touch-icon|icon)[^"']*["'][^>]*href\s*=\s*["']([^"']+)["']"#, in: head)
-            ?? firstGroup(#"<link[^>]*href\s*=\s*["']([^"']+)["'][^>]*rel\s*=\s*["'][^"']*(?:apple-touch-icon|icon)[^"']*["']"#, in: head)
-        if let icon, let u = URL(string: decodeEntities(icon), relativeTo: baseURL)?.absoluteURL, ["http", "https"].contains(u.scheme ?? "") {
+        info.title = (head.meta(["og:title", "twitter:title"]) ?? head.title).map(clean)
+        info.summary = head.meta(["og:description", "description", "twitter:description"]).map(clean)
+        if let icon = head.icon, let u = URL(string: decodeEntities(icon), relativeTo: baseURL)?.absoluteURL, ["http", "https"].contains(u.scheme ?? "") {
             info.iconURL = u
         } else if let host = baseURL.host, let scheme = baseURL.scheme {
             info.iconURL = URL(string: "\(scheme)://\(host)/favicon.ico")
@@ -270,13 +255,6 @@ public struct PageInfo: Equatable, Sendable {
         if info.title?.isEmpty == true { info.title = nil }
         if info.summary?.isEmpty == true { info.summary = nil }
         return info
-    }
-
-    private static func firstGroup(_ pattern: String, in s: String) -> String? {
-        guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
-              let m = re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)),
-              let r = Range(m.range(at: 1), in: s) else { return nil }
-        return String(s[r])
     }
 
     /// 空白をまとめ、文字参照を戻し、長すぎるものは切る
@@ -308,5 +286,148 @@ public struct PageInfo: Equatable, Sendable {
             last = m.range.location + m.range.length
         }
         return result + ns.substring(from: last)
+    }
+}
+
+/// HTML の head から、meta・title・link だけを拾う。
+/// 先頭から 1 回だけ読み進め、戻らない。正規表現で探すと、閉じていないタグを並べたページで、長さの 2 乗の時間がかかるため
+struct HTMLHead {
+    /// 初めの title の中身
+    private(set) var title: String?
+    /// 初めに見つけたアイコンの場所
+    private(set) var icon: String?
+    private var metas: [(property: String?, name: String?, content: String)] = []
+
+    /// names の順に、空でない値を探す
+    func meta(_ names: [String]) -> String? {
+        for name in names {
+            if let m = metas.first(where: { $0.property == name }) ?? metas.first(where: { $0.name == name }) { return m.content }
+        }
+        return nil
+    }
+
+    init(_ html: String) {
+        var scanner = Scanner(bytes: Array(html.utf8))
+        while let tag = scanner.nextTag() {
+            switch tag {
+            case "/head", "body":
+                // 本文までは要らない
+                return
+            case "meta":
+                let a = scanner.attributes()
+                guard let content = a["content"], !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+                metas.append((a["property"]?.lowercased(), a["name"]?.lowercased(), content))
+            case "link":
+                let a = scanner.attributes()
+                if icon == nil, let rel = a["rel"]?.lowercased(), rel.contains("icon"), let href = a["href"], !href.isEmpty { icon = href }
+            case "title":
+                _ = scanner.attributes()
+                let text = scanner.text(until: "title")
+                if title == nil { title = text }
+            case "script", "style":
+                // 中に書かれたタグらしい文字は拾わない
+                _ = scanner.attributes()
+                _ = scanner.text(until: tag)
+            default:
+                _ = scanner.attributes()
+            }
+        }
+    }
+
+    private struct Scanner {
+        let bytes: [UInt8]
+        var i = 0
+
+        init(bytes: [UInt8]) { self.bytes = bytes }
+
+        private static let commentStart = Array("<!--".utf8), commentEnd = Array("-->".utf8)
+        private static func isSpace(_ b: UInt8) -> Bool { b == 0x20 || (0x09...0x0D).contains(b) }
+        private static func lower(_ b: UInt8) -> UInt8 { (0x41...0x5A).contains(b) ? b + 0x20 : b }
+        private static func isLetter(_ b: UInt8) -> Bool { (0x61...0x7A).contains(lower(b)) }
+        private static func endsName(_ b: UInt8) -> Bool { isSpace(b) || b == UInt8(ascii: ">") || b == UInt8(ascii: "/") }
+        private func string(_ r: Range<Int>) -> String { String(decoding: bytes[r], as: UTF8.self) }
+
+        /// word（小文字）が at から続くか。大文字と小文字は区別しない
+        private func matches(_ word: [UInt8], at: Int) -> Bool {
+            guard at + word.count <= bytes.count else { return false }
+            for k in word.indices where Self.lower(bytes[at + k]) != word[k] { return false }
+            return true
+        }
+
+        /// 次のタグの名前（小文字。閉じるタグは / から）まで進む。なければ nil
+        mutating func nextTag() -> String? {
+            while i < bytes.count {
+                guard bytes[i] == UInt8(ascii: "<") else { i += 1; continue }
+                if matches(Self.commentStart, at: i) {
+                    // コメントを飛ばす。閉じていなければ、残りはすべてコメント
+                    i += 2
+                    while i < bytes.count, !matches(Self.commentEnd, at: i) { i += 1 }
+                    i = min(i + Self.commentEnd.count, bytes.count)
+                    continue
+                }
+                let start = i + 1
+                var end = start
+                if end < bytes.count, bytes[end] == UInt8(ascii: "/") { end += 1 }
+                guard end < bytes.count, Self.isLetter(bytes[end]) else { i += 1; continue }
+                while end < bytes.count, !Self.endsName(bytes[end]) { end += 1 }
+                i = end
+                return string(start..<end).lowercased()
+            }
+            return nil
+        }
+
+        /// タグの終わりまで進み、属性（名前は小文字。同じ名前は初めのもの）を返す
+        mutating func attributes() -> [String: String] {
+            var out: [String: String] = [:]
+            while i < bytes.count {
+                let b = bytes[i]
+                if b == UInt8(ascii: ">") { i += 1; return out }
+                if Self.isSpace(b) || b == UInt8(ascii: "/") || b == UInt8(ascii: "=") { i += 1; continue }
+                let nameStart = i
+                while i < bytes.count, !Self.endsName(bytes[i]), bytes[i] != UInt8(ascii: "=") { i += 1 }
+                let name = string(nameStart..<i).lowercased()
+                skipSpaces()
+                var value = ""
+                if i < bytes.count, bytes[i] == UInt8(ascii: "=") {
+                    i += 1
+                    skipSpaces()
+                    if i < bytes.count, bytes[i] == UInt8(ascii: "\"") || bytes[i] == UInt8(ascii: "'") {
+                        let quote = bytes[i]
+                        i += 1
+                        let start = i
+                        while i < bytes.count, bytes[i] != quote { i += 1 }
+                        // 途中で切れた値は使わない
+                        guard i < bytes.count else { return out }
+                        value = string(start..<i)
+                        i += 1
+                    } else {
+                        let start = i
+                        while i < bytes.count, !Self.isSpace(bytes[i]), bytes[i] != UInt8(ascii: ">") { i += 1 }
+                        value = string(start..<i)
+                    }
+                }
+                if out[name] == nil { out[name] = value }
+            }
+            return out
+        }
+
+        private mutating func skipSpaces() {
+            while i < bytes.count, Self.isSpace(bytes[i]) { i += 1 }
+        }
+
+        /// 閉じるタグまでの文字。閉じていなければ、最後まで進んで nil
+        mutating func text(until name: String) -> String? {
+            let close = Array("</\(name)".utf8)
+            let start = i
+            while i < bytes.count {
+                if bytes[i] == UInt8(ascii: "<"), matches(close, at: i) {
+                    let text = string(start..<i)
+                    i += close.count
+                    return text
+                }
+                i += 1
+            }
+            return nil
+        }
     }
 }

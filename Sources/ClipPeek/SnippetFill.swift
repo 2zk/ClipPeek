@@ -127,6 +127,9 @@ final class SnippetFillForm: NSObject, NSWindowDelegate {
     private var controls: [NSView] = []
     private var onDone: (([String: String], [String: Bool]) -> Void)?
     private var onCancel: (() -> Void)?
+    var isOpen: Bool { window != nil }
+    /// 閉じたときに 1 回だけ呼ぶ（貼ったときも、取りやめたときも）
+    var onClosed: (() -> Void)?
 
     func show(title: String, fields: [TemplateField], from anchor: CGRect? = nil, onDone: @escaping ([String: String], [String: Bool]) -> Void, onCancel: @escaping () -> Void) {
         // 前の画面が開いたままなら、取りやめてから開き直す
@@ -265,7 +268,7 @@ final class SnippetFillForm: NSObject, NSWindowDelegate {
             }
         }
         let callback = onDone
-        close()
+        close(yieldingKey: true)
         callback?(values, sections)
     }
 
@@ -277,14 +280,18 @@ final class SnippetFillForm: NSObject, NSWindowDelegate {
         callback?()
     }
 
-    private func close() {
+    /// yieldingKey: 貼るために閉じる。ClipPeek のほかの窓（固定ウィンドウなど）にキーを渡さない
+    private func close(yieldingKey: Bool = false) {
         onDone = nil
         onCancel = nil
-        window?.orderOut(nil)
+        if yieldingKey { window?.orderOutYieldingKey() } else { window?.orderOut(nil) }
         // キーの処理の途中で窓を解放しないよう、次の周回まで持っておく
         let w = window
         window = nil
         DispatchQueue.main.async { _ = w }
+        let closed = onClosed
+        onClosed = nil
+        closed?()
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {

@@ -343,30 +343,32 @@ public final class HistoryStore {
 
     // MARK: - 上限
 
-    /// 上限を超えた古い項目を消す。ピン留めは消さず、数にも入れない。消した項目を返す。
-    /// 期間も件数も種類ごとに数えるので、ある種類が増えても、ほかの種類は消えない
+    /// 上限を超えた古い項目を消す。消した項目を返す
     @discardableResult
     public func prune(now: Date = Date()) -> [ClipItem] {
-        var removed: [ClipItem] = []
-        // 期間
-        items.removeAll { item in
-            guard !item.pinned, let days = limits.maxAgeDays(for: item.kind),
-                  now.timeIntervalSince(item.createdAt) > Double(days) * 86400 else { return false }
-            removed.append(item)
-            return true
-        }
-        // 件数（新しい順に数える）
-        var counts: [ClipKind: Int] = [:]
-        var removeIDs = Set<UUID>()
-        for item in items.sorted(by: { $0.createdAt > $1.createdAt }) where !item.pinned {
-            counts[item.kind, default: 0] += 1
-            if let max = limits.maxCount(for: item.kind), counts[item.kind, default: 0] > max { removeIDs.insert(item.id) }
-        }
-        if !removeIDs.isEmpty {
-            removed.append(contentsOf: items.filter { removeIDs.contains($0.id) })
-            items.removeAll { removeIDs.contains($0.id) }
-        }
+        let ids = Self.overLimit(items, limits: limits, now: now)
+        guard !ids.isEmpty else { return [] }
+        let removed = items.filter { ids.contains($0.id) }
+        items.removeAll { ids.contains($0.id) }
         return removed
+    }
+
+    /// 上限を超えていて消す項目。ピン留めは消さず、数にも入れない。
+    /// 期間も件数も種類ごとに数えるので、ある種類が増えても、ほかの種類は消えない。
+    /// どちらも、コピーか貼り付けで最後に使ったときから数える（貼って使い続けている項目が消えないように）
+    public static func overLimit(_ items: [ClipItem], limits: HistoryLimits, now: Date = Date()) -> Set<UUID> {
+        func lastUse(_ item: ClipItem) -> Date { max(item.createdAt, item.lastUsedAt) }
+        var out = Set<UUID>()
+        var counts: [ClipKind: Int] = [:]
+        for item in items.sorted(by: { lastUse($0) > lastUse($1) }) where !item.pinned {
+            if let days = limits.maxAgeDays(for: item.kind), now.timeIntervalSince(lastUse(item)) > Double(days) * 86400 {
+                out.insert(item.id)
+                continue
+            }
+            counts[item.kind, default: 0] += 1
+            if let max = limits.maxCount(for: item.kind), counts[item.kind, default: 0] > max { out.insert(item.id) }
+        }
+        return out
     }
 
     /// 書き出したファイルから読み込んだ項目を足す（SPEC 10 章）。用意している間に同じ内容がコピーされていたら、足さない。

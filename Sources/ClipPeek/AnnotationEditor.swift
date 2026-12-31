@@ -36,6 +36,8 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     private var saveState = AnnotationSaveState(opened: AnnotationDocument(baseSize: .zero), isKept: true)
     private var lastOutput: (png: Data, image: CGImage)?
     private var escArmed = false
+    /// 編集の途中に撮った画像。いまの編集を閉じた後に、撮った順に開く
+    private var waitingCaptures: [(png: Data, fileURL: URL?)] = []
 
     private(set) var tool: AnnotationTool = .arrow
     private(set) var color: RGBA = AnnotationPalette.colors[0]
@@ -224,10 +226,29 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     /// 撮影直後に開く（撮影後の動き「注釈エディタを開く」）。fileURL は撮ったままを保存したファイル（保存していなければ nil）。
-    /// クリップボードと履歴には、書き出すまで入れない
+    /// クリップボードと履歴には、書き出すまで入れない。
+    /// 書き出していない編集を続けるときは、撮った画像を失わないよう、その編集を閉じた後に開く
     func openFreshCapture(png: Data, fileURL: URL?) {
-        open(data: png, origin: .freshCapture(fileURL: fileURL), target: nil, document: nil)
+        if needsDiscard, !confirmDiscard(forCapture: true) {
+            waitingCaptures.append((png, fileURL))
+            return
+        }
+        open(data: png, origin: .freshCapture(fileURL: fileURL), target: nil, document: nil, confirmed: true)
     }
+
+    /// 待たせている撮影があれば開く。貼っている途中なら、貼り終えてから開く（⌘V がこの窓に入らないように）
+    private func openWaitingCapture() {
+        guard !waitingCaptures.isEmpty else { return }
+        PasteService.shared.flow.whenIdle { [weak self] in
+            // 先にほかの画像を開いていたら、それを閉じるまで待つ
+            guard let self, !self.window.isVisible, !self.waitingCaptures.isEmpty else { return }
+            let next = self.waitingCaptures.removeFirst()
+            self.openFreshCapture(png: next.png, fileURL: next.fileURL)
+        }
+    }
+
+    /// 書き出していない編集があり、ほかの画像を開くと失われる
+    private var needsDiscard: Bool { window.isVisible && isDirty }
 
     /// 画像タブの項目を開く。注釈を残している項目は、注釈を直せる状態で開く。
     /// anchor は、開いた元のパネルの枠（その画面に開く）
@@ -272,13 +293,14 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         open(data: data, origin: fileOrigin, target: target, document: nil, from: anchor)
     }
 
-    private func open(data: Data, origin: AnnotationOrigin, target: NSRunningApplication?, document: AnnotationDocument?, from anchor: CGRect? = nil) {
+    private func open(data: Data, origin: AnnotationOrigin, target: NSRunningApplication?, document: AnnotationDocument?, from anchor: CGRect? = nil,
+                      confirmed: Bool = false) {
         guard let image = ImageCodec.decode(data, immediately: true) else {
             HUD.shared.show(L("画像を読めませんでした", "Couldn't read the image"))
             return
         }
         // 書き出していない編集があるときは、破棄してよいか確かめる
-        if window.isVisible, isDirty, !confirmDiscard() { return }
+        if !confirmed, needsDiscard, !confirmDiscard() { return }
         canvas.cancelInteraction()
         endRedaction()
         baseImage = image
@@ -502,25 +524,32 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         hintLabel.isHidden = !message.isEmpty
     }
 
-    private func confirmDiscard() -> Bool {
+    /// forCapture: 開こうとしているのが、撮ったばかりの画像
+    private func confirmDiscard(forCapture: Bool = false) -> Bool {
         let a = NSAlert()
         a.messageText = L("注釈エディタに、保存もコピーもしていない編集があります", "The annotation editor has edits that haven't been saved or copied")
-        a.informativeText = L("破棄して、新しい画像を開きますか。", "Discard them and open the new image?")
+        a.informativeText = forCapture
+            ? L("破棄して、撮った画像を開きますか。編集を続けるときは、撮った画像を、この編集を閉じた後に開きます。",
+                "Discard them and open the new screenshot? If you keep editing, the new screenshot opens after you close this one.")
+            : L("破棄して、新しい画像を開きますか。", "Discard them and open the new image?")
         a.addButton(withTitle: L("破棄して開く", "Discard and Open"))
-        a.addButton(withTitle: L("キャンセル", "Cancel"))
+        a.addButton(withTitle: forCapture ? L("編集を続ける", "Keep Editing") : L("キャンセル", "Cancel"))
         // ほかの確かめる画面と同じく、ClipPeek を前に出してから出す（後ろに隠れたり、Return が効かなかったりしないように）
         NSApp.activate(ignoringOtherApps: true)
         return a.runModal() == .alertFirstButtonReturn
     }
 
-    func close() {
+    /// yieldingKey: 貼るために閉じる。ClipPeek のほかの窓（固定ウィンドウなど）にキーを渡さない
+    func close(yieldingKey: Bool = false) {
         canvas.cancelInteraction()
         endRedaction()
-        window.orderOut(nil)
+        if yieldingKey { window.orderOutYieldingKey() } else { window.orderOut(nil) }
         baseImage = nil
         baseData = nil
         lastOutput = nil
         canvas.baseChanged()
+        // 閉じた後に続けて貼ることがあるので、その貼り付けが始まってから確かめる
+        DispatchQueue.main.async { [weak self] in self?.openWaitingCapture() }
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -663,7 +692,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     @objc func primaryAction() {
         guard let out = commit() else { return }
         if let target = pasteTarget {
-            close()
+            close(yieldingKey: true)
             PasteService.shared.paste(target: target, after: .restorePrevious) { ItemWriter.writeImage(out.png, to: $0) }
         } else {
             copyAction()

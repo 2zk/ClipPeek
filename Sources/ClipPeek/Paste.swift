@@ -159,7 +159,8 @@ final class PasteService {
 
     /// パネルを開かずに、いまのクリップボードを書式なしで貼る（SPEC 5.7）
     func pastePlainFromClipboard() {
-        let target = NSWorkspace.shared.frontmostApplication
+        // ClipPeek の窓で文字を入れているときは、⌘V と同じくその窓に貼る（貼り付け先を決めると、キーを手放してしまう）
+        let target = NSApp.keyWindow == nil ? NSWorkspace.shared.frontmostApplication : nil
         // スニペットなどを貼った直後なら、元の内容に戻ってから読む（貼るために一時的に入れた内容を貼らないように）
         flow.whenIdle { [self] in pastePlainFromClipboard(target: target) }
     }
@@ -203,6 +204,8 @@ final class SystemPasteEnvironment: PasteEnvironment {
         let flags = CGEventSource.flagsState(.combinedSessionState)
         return flags.contains(.maskControl) || flags.contains(.maskAlternate) || flags.contains(.maskShift)
     }
+    var ownWindowHasKey: Bool { NSApp.keyWindow != nil }
+    func yieldKey() { (NSApp.keyWindow as? KeyPanel)?.giveKeyBack() }
     func sendCommandV() { AX.sendCommandV() }
 }
 

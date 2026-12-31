@@ -53,7 +53,11 @@ extension PanelController {
 
     /// 固定のまま一時的に隠す（Quick Look は閉じ、位置を覚える）
     func hideWhileFixed(for reason: FixedHiding = .idle) {
-        guard window.isVisible else { return }
+        guard window.isVisible else {
+            // 貼った直後でまだ隠れている間に撮り始めたら、撮り終えるまで出さない（写り込まないように）
+            if reason == .capture, fixedHiding == .paste { fixedHiding = .capture }
+            return
+        }
         closeQuickLook()
         saveFrame()
         fixedHiding = reason

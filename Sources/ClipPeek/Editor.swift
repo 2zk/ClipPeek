@@ -298,12 +298,13 @@ final class EditorController: NSObject {
         window.makeFirstResponder(textView)
     }
 
-    func close() {
+    /// yieldingKey: 貼るために閉じる。ClipPeek のほかの窓（固定ウィンドウなど）にキーを渡さない
+    func close(yieldingKey: Bool = false) {
         FocusTracker.shared.clearEditorFocus()
         syncDraftFromView()
         model.saveDrafts()
         saveFrame()
-        window.orderOut(nil)
+        if yieldingKey { window.orderOutYieldingKey() } else { window.orderOut(nil) }
         restoreButton.isHidden = true
         noticeLabel.stringValue = ""
     }
@@ -551,7 +552,7 @@ final class EditorController: NSObject {
                                   lifetime: TimeInterval(model.settings.draftPastedDays) * 86400)
         model.saveDrafts()
         setText("")
-        close()
+        close(yieldingKey: true)
     }
 
     private func copyKeepingEditor(_ writer: (NSPasteboard) -> Void, message: String) {

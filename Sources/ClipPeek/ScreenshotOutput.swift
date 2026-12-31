@@ -55,11 +55,11 @@ enum ScreenshotOutput {
             AnnotationEditorController.shared.openFreshCapture(png: png, fileURL: fileURL)
             return
         }
-        let stored = store(image, png: png, fileURL: fileURL)
+        // 保存に失敗したときは、画像を失わないよう、入れない設定でもクリップボードに入れる（SPEC 8.2）
+        let stored = store(image, png: png, fileURL: fileURL, alwaysCopy: saveError != nil)
 
         if let saveError {
-            let rest = s.copyToClipboard ? L("画像はクリップボードに入れました。", " The image was copied to the clipboard.") : ""
-            HUD.shared.show(L("保存できませんでした（\(saveError)）。\(rest)", "Couldn't save (\(saveError)).\(rest)"), duration: 5)
+            HUD.shared.show(L("保存できませんでした（\(saveError)）。画像はクリップボードに入れました。", "Couldn't save (\(saveError)). The image was copied to the clipboard."), duration: 5)
         }
         if s.afterCapture == .thumbnail {
             let size = NSSize(width: CGFloat(image.width) / dpiScale, height: CGFloat(image.height) / dpiScale)
@@ -81,13 +81,14 @@ enum ScreenshotOutput {
         var itemID: UUID?
     }
 
-    /// クリップボードに入れる・履歴に残すを、設定に従って行う。fileURL は、撮ったままを保存したファイル
-    private static func store(_ image: CGImage, png: Data, fileURL: URL?) -> Stored {
+    /// クリップボードに入れる・履歴に残すを、設定に従って行う。fileURL は、撮ったままを保存したファイル。
+    /// alwaysCopy なら、設定にかかわらずクリップボードに入れる
+    private static func store(_ image: CGImage, png: Data, fileURL: URL?, alwaysCopy: Bool = false) -> Stored {
         let s = AppModel.shared.settings.screenshot
         let model = AppModel.shared
         var stored = Stored()
         var changeCount: Int?
-        if s.copyToClipboard {
+        if s.copyToClipboard || alwaysCopy {
             changeCount = ClipboardMonitor.shared.writeOwnImage(png)
         }
         guard s.addToHistory else { return stored }

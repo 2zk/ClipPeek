@@ -87,6 +87,41 @@ final class HistoryLimitsTests: XCTestCase {
         XCTAssertEqual(store.items.count, 3)
     }
 
+    /// 貼って使い続けている項目は、コピーしたのが古くても消えない。期間も件数も、最後に使ったときから数える
+    func testPruneCountsFromLastUse() {
+        let day = 86400.0
+        let store = HistoryStore(limits: HistoryLimits(maxTextCount: 2, textMaxAgeDays: 30))
+        store.replaceAll([item(.text, 1, ago: 60 * day), item(.text, 2, ago: 40 * day), item(.text, 3, ago: 5 * day), item(.text, 4, ago: 4 * day)])
+        store.markUsed(store.items[0].id, now: now.addingTimeInterval(-day))
+        XCTAssertEqual(Set(store.prune(now: now).map(\.contentHash)), ["text-2", "text-3"])
+        XCTAssertEqual(Set(store.items.map(\.contentHash)), ["text-1", "text-4"])
+    }
+
+    /// 消える件数を先に数えても、履歴は変わらず、実際に消える数と合う
+    func testOverLimitMatchesPrune() {
+        let store = HistoryStore(limits: .unlimited)
+        store.replaceAll((0..<5).map { item(.text, $0, ago: Double($0)) } + [item(.image, 1, ago: 90 * 86400)])
+        store.togglePin([store.items[4].id])
+        let smaller = HistoryLimits(maxTextCount: 3)
+        XCTAssertEqual(HistoryStore.overLimit(store.items, limits: smaller, now: now).count, 2)
+        XCTAssertTrue(HistoryStore.overLimit(store.items, limits: .unlimited, now: now).isEmpty)
+        XCTAssertEqual(store.items.count, 6)
+        store.limits = smaller
+        XCTAssertEqual(store.prune(now: now).count, 2)
+    }
+
+    /// 設定を読めずに始めた起動では、どれだけ古く多い履歴も片付けない
+    func testUnreadableSettingsKeepHistory() {
+        let s = AppSettings.afterUnreadable
+        let store = HistoryStore(limits: s.limits)
+        store.replaceAll((0..<1500).map { item(.text, $0, ago: 400 * 86400) })
+        XCTAssertTrue(store.prune(now: now).isEmpty)
+        XCTAssertFalse(s.clearOnQuit)
+        XCTAssertEqual(s.periodicClear, .off)
+        // 次に保存したときも、無制限のまま
+        XCTAssertEqual(s.clamped().limits, .unlimited)
+    }
+
     /// 0.9.0 の上限で片付け済みの履歴は、更新した直後に 1 件も消えない
     func testUpdatingFrom090RemovesNothing() throws {
         for old in [Limits090(maxCount: 30, maxAgeDays: 7, maxImageCount: 10, imageMaxAgeDays: 90),

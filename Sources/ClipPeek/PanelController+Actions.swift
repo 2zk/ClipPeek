@@ -202,15 +202,31 @@ extension PanelController {
         closeQuickLook()
         saveFrame()
         footer.hidePopover()
-        window.orderOut(nil)
+        if fixed { fixedHiding = .paste }
+        // ふつうに隠すと、macOS が ClipPeek のほかの窓（開いたままのエディタなど）にキーを渡し、そこに貼ってしまう
+        window.orderOutYieldingKey()
         if !fixed { stopFolderWatching() }
     }
 
-    /// 固定中は、貼った後にまた表示する（キー入力は貼り付け先に残す）
+    /// 固定中は、貼った後にまた表示する（キー入力は貼り付け先に残す）。
+    /// スニペットの入力画面が開いている間は、その上に重ならないよう、閉じるまで待つ
     func reappearAfterPaste() {
         DispatchQueue.main.asyncAfter(deadline: .now() + model.settings.restoreDelay + 0.2) { [weak self] in
-            self?.window.orderFrontRegardless()
+            guard let self else { return }
+            if SnippetFillForm.shared.isOpen {
+                SnippetFillForm.shared.onClosed = { [weak self] in self?.reappearAfterPaste() }
+            } else {
+                self.reappear()
+            }
         }
+    }
+
+    /// 貼るために隠した固定ウィンドウを戻す。その間に撮影を始めたり、利用者が開き直したり閉じたりしていたら、何もしない
+    func reappear() {
+        guard fixed, fixedHiding == .paste else { return }
+        fixedHiding = nil
+        window.orderFrontRegardless()
+        noteFixedActivity()
     }
 
     func insertIntoEditor(_ selected: [PanelRow], plain: Bool) {

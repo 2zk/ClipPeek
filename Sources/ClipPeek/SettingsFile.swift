@@ -41,6 +41,17 @@ enum SettingsFile {
         }
     }
 
+    private static func describe(_ c: SettingsTransfer.HistoryChange, removing count: Int) -> String {
+        switch c {
+        case .limitsReduced:
+            return count > 0
+                ? L("履歴の上限が小さくなり、超えた \(count) 件が消える（⌘Z では戻せません）", "History limits get smaller, and \(count) \(count == 1 ? "item" : "items") over the limit will be deleted (this can't be undone)")
+                : L("履歴の上限が小さくなる（いま消える項目はありません）", "History limits get smaller (nothing is deleted now)")
+        case .clearOnQuit: return L("終了するときに履歴を消す", "History will be cleared when ClipPeek quits")
+        case .periodicClear(let mode): return L("定期的に履歴を消す: \(mode.rawValue)", "History will be cleared regularly: \(T(mode.rawValue))")
+        }
+    }
+
     /// 読み込む。読み込む前に確かめる（いまの設定は置き換わる）
     static func `import`(from window: NSWindow?, apply: @escaping (AppSettings) -> Void) {
         let panel = NSOpenPanel()
@@ -60,11 +71,19 @@ enum SettingsFile {
                 HUD.shared.show(L("ClipPeek の設定ファイルとして読めませんでした", "Couldn't read this as a ClipPeek settings file"), duration: 4)
                 return
             }
+            // 上限が小さい設定などを読み込むと履歴が消えるので、読み込む前に件数まで知らせる
+            let removing = AppModel.shared.countOverLimit(new.limits)
+            let historyChanges = SettingsTransfer.historyChanges(from: AppModel.shared.settings, to: new).map { Self.describe($0, removing: removing) }
             let a = NSAlert()
             a.messageText = L("設定を読み込みますか？", "Import settings?")
-            a.informativeText = L("いまの設定が「\(url.lastPathComponent)」の内容に置き換わります。履歴とスニペットはそのままです。", "Your current settings will be replaced with the contents of “\(url.lastPathComponent)”. History and snippets aren't affected.")
+            a.informativeText = L("いまの設定が「\(url.lastPathComponent)」の内容に置き換わります。", "Your current settings will be replaced with the contents of “\(url.lastPathComponent)”.")
+                + (historyChanges.isEmpty ? L("履歴とスニペットの中身は変わりません。", " Your history and snippets aren't affected.") : "")
                 + (new.folders.contains { !FileManager.default.fileExists(atPath: $0.path) }
                     ? L("\n\nこの Mac にないフォルダの登録も含まれています。読み込んだ後、設定の「フォルダタブ」で確かめてください。", "\n\nIt also includes folders that don't exist on this Mac. After importing, check them under Folder tabs in settings.") : "")
+            if !historyChanges.isEmpty {
+                a.informativeText += L("\n\n履歴の残し方が変わります:\n", "\n\nHow history is kept will change:\n")
+                    + historyChanges.map { "• " + $0 }.joined(separator: "\n")
+            }
             // 記録や送り先がゆるくなる設定は、読み込む前に知らせる（知らないうちに機密の除外が外れたりしないように）
             let changes = SettingsTransfer.privacyChanges(from: AppModel.shared.settings, to: new).map(Self.describe)
             if !changes.isEmpty {

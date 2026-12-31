@@ -82,4 +82,28 @@ final class SettingsMaintenanceTests: XCTestCase {
             return true
         }, [])
     }
+
+    /// 読み込むと履歴が消えやすくなるものを、読み込む前に知らせる
+    func testSettingsHistoryChanges() {
+        let current = AppSettings()
+        XCTAssertEqual(SettingsTransfer.historyChanges(from: current, to: current), [])
+        for change: (inout HistoryLimits) -> Void in [{ $0.maxTextCount = 999 }, { $0.imageMaxAgeDays = 7 }, { $0.maxFileCount = 1 }] {
+            var smaller = current
+            change(&smaller.limits)
+            XCTAssertEqual(SettingsTransfer.historyChanges(from: current, to: smaller), [.limitsReduced])
+            // 大きくなる向きは知らせない
+            XCTAssertEqual(SettingsTransfer.historyChanges(from: smaller, to: current), [])
+        }
+        // 無制限からは、どんな上限でも小さくなる
+        var unlimited = current
+        unlimited.limits = .unlimited
+        XCTAssertEqual(SettingsTransfer.historyChanges(from: unlimited, to: current), [.limitsReduced])
+        XCTAssertEqual(SettingsTransfer.historyChanges(from: current, to: unlimited), [])
+        var clearing = current
+        clearing.clearOnQuit = true
+        clearing.periodicClear = .daily
+        XCTAssertEqual(SettingsTransfer.historyChanges(from: current, to: clearing), [.clearOnQuit, .periodicClear(.daily)])
+        XCTAssertEqual(SettingsTransfer.historyChanges(from: clearing, to: clearing), [])
+        XCTAssertEqual(SettingsTransfer.historyChanges(from: clearing, to: current), [])
+    }
 }

@@ -168,6 +168,10 @@ public protocol PasteEnvironment: AnyObject {
     var canSendKeys: Bool { get }
     /// ⌃ ⌥ ⇧ のどれかを押しているか
     var modifiersHeld: Bool { get }
+    /// ClipPeek の窓がキー入力を受けているか。貼り付け先が手前でも、その間に ⌘V を送ると ClipPeek の窓に入ってしまう
+    var ownWindowHasKey: Bool { get }
+    /// ClipPeek の窓からキーを手放し、手前のアプリに返す
+    func yieldKey()
     func sendCommandV()
 }
 
@@ -281,7 +285,7 @@ public final class PasteFlow {
         let restoreID = nextRestoreID
         if temporary { pendingRestore = (restoreID, after, snapshot, before) }
         inFlight = true
-        if let target, !target.isFrontmost { target.activate() }
+        bringToFront(target)
         let delay = options.restoreDelay
         waitForModifierRelease { [weak self] in
             self?.waitForFrontmost(target) { ok in
@@ -369,14 +373,21 @@ public final class PasteFlow {
         while !inFlight, !waiting.isEmpty { waiting.removeFirst()() }
     }
 
-    /// 貼り付け先が手前に来るまで待つ（最大 1 秒）
+    /// 貼り付け先を手前に出し、キー入力も渡す。ClipPeek の窓はアプリを手前にせずにキーを受けるので、手前に出すだけでは足りない
+    func bringToFront(_ target: PasteDestination?) {
+        guard let target else { return }
+        environment.yieldKey()
+        if !target.isFrontmost { target.activate() }
+    }
+
+    /// 貼り付け先が手前に来て、キーを受けるまで待つ（最大 1 秒）
     func waitForFrontmost(_ target: PasteDestination?, _ then: @escaping (Bool) -> Void) {
         waitForFrontmost(target, deadline: environment.now.addingTimeInterval(1), then)
     }
 
     private func waitForFrontmost(_ target: PasteDestination?, deadline: Date, _ then: @escaping (Bool) -> Void) {
         guard let target else { return then(true) }
-        if target.isFrontmost { return then(true) }
+        if target.isFrontmost, !environment.ownWindowHasKey { return then(true) }
         if target.isTerminated || environment.now > deadline { return then(false) }
         environment.after(0.05) { [weak self] in self?.waitForFrontmost(target, deadline: deadline, then) }
     }
@@ -471,7 +482,7 @@ public final class SequencePasteFlow {
             finish(restore: true, .keysTaken)
             return
         }
-        if let target, !target.isFrontmost { target.activate() }
+        paster.bringToFront(target)
         // 貼り付け先が手前に来たのを確かめてから、1 件目を貼る
         let gen = generation
         paster.waitForFrontmost(target) { [weak self] ok in
